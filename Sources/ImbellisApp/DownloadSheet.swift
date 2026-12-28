@@ -781,7 +781,7 @@ struct FormatPickerView: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.textPrimary)
                         Text(mediaType == .video
-                             ? "Imbellis could not find an MP4 video or an MP4 + M4A pair that AVFoundation can mux. Try the other media type or update yt-dlp in Settings."
+                             ? "Imbellis could not find a downloadable video format for this link. Try the other media type or update yt-dlp in Settings."
                              : "This link did not list an audio-only stream in a format this build can save.")
                             .font(.footnote)
                             .foregroundStyle(Theme.textSecondary)

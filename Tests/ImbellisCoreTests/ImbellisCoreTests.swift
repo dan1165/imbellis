@@ -170,6 +170,53 @@ final class ImbellisCoreTests: XCTestCase {
         XCTAssertEqual(progressive?.isAdaptive, false)
     }
 
+    func testVideoPlansAcceptGenericFormatsWithoutCodecMetadata() {
+        let info = VideoInfo(
+            id: "generic", title: "Generic direct media", uploader: "Uploader",
+            formats: [
+                FormatInfo(
+                    formatId: "720p", ext: "mp4", width: 1280, height: 720, fps: 30,
+                    videoExt: "mp4", protocolName: "https", hasVideo: true, hasAudio: true,
+                    isProgressive: true
+                ),
+                FormatInfo(
+                    formatId: "480p", ext: "mp4", width: 854, height: 480, fps: 30,
+                    videoExt: "mp4", protocolName: "https", hasVideo: true, hasAudio: true,
+                    isProgressive: true
+                ),
+            ]
+        )
+        let plans = FormatPlanner.videoPlans(for: info, preference: .compatibility)
+        XCTAssertEqual(plans.map(\.selector), ["720p", "480p"])
+        XCTAssertEqual(plans[0].title, "720p · MP4")
+        XCTAssertEqual(plans[0].ext, "mp4")
+        XCTAssertTrue(plans[0].isProgressive)
+        XCTAssertFalse(plans[0].isAdaptive)
+        XCTAssertEqual(plans[0].badge, "Single file")
+        let suggested = FormatPlanner.suggestedPlan(
+            for: info, mediaType: .video, preference: .compatibility, maxResolution: 1080
+        )
+        XCTAssertEqual(suggested?.selector, "720p")
+
+        let adaptive = VideoInfo(
+            id: "generic-adaptive", title: "Generic adaptive", uploader: "Uploader",
+            formats: [
+                FormatInfo(
+                    formatId: "v", ext: "mp4", width: 1920, height: 1080, fps: 30,
+                    videoExt: "mp4", protocolName: "https", hasVideo: true, isVideoOnly: true
+                ),
+                FormatInfo(
+                    formatId: "a", ext: "m4a", acodec: "mp4a.40.2", audioExt: "m4a",
+                    abr: 128, protocolName: "https", hasAudio: true, isAudioOnly: true
+                ),
+            ]
+        )
+        let merged = FormatPlanner.videoPlans(for: adaptive, preference: .compatibility)
+        XCTAssertEqual(merged.first?.selector, "v+a")
+        XCTAssertEqual(merged.first?.title, "1080p · MP4")
+        XCTAssertTrue(merged.first?.isAdaptive ?? false)
+    }
+
     func testSuggestedPlanRespectsPreferenceAndCap() {
         let info = sampleInfo()
         let compat = FormatPlanner.suggestedPlan(for: info, mediaType: .video, preference: .compatibility, maxResolution: 1080)

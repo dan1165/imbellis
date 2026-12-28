@@ -337,11 +337,12 @@ public enum FormatPlanner {
         for f in usable where f.isVideoOnly {
             let ext = f.ext.lowercased()
             let codec = videoCodecLabel(f.vcodec)
+            let unknownCodec = f.vcodec.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let include: Bool
             if ext == "mp4" {
-                include = codecFamily(f.vcodec) != nil
+                include = codecFamily(f.vcodec) != nil || unknownCodec
             } else if ext == "webm" {
-                include = ["VP9", "VP8", "AV1"].contains(codec)
+                include = unknownCodec || ["VP9", "VP8", "AV1"].contains(codec)
             } else {
                 include = false
             }
@@ -387,9 +388,10 @@ public enum FormatPlanner {
                 badge = "Merge · MKV"
             }
             let suffix = outputExt == "mp4" ? "" : " (\(outputExt.uppercased()))"
+            let displayCodec = codec == "Video" ? videoExt.uppercased() : codec
             plans.append(DownloadPlan(
                 selector: "\(video.formatId)+\(audio.formatId)",
-                title: "\(heightLabel(h, fps: video.fps)) · \(codec)\(suffix)",
+                title: "\(heightLabel(h, fps: video.fps)) · \(displayCodec)\(suffix)",
                 detail: detail,
                 mediaType: .video,
                 ext: outputExt,
@@ -414,16 +416,18 @@ public enum FormatPlanner {
             guard ext == "mp4" || ext == "webm" else { continue }
             guard let height = f.height else { continue }
             let codec = videoCodecLabel(f.vcodec)
-            if ext == "mp4" && codecFamily(f.vcodec) == nil { continue }
-            if ext == "webm" && !["VP9", "VP8", "AV1"].contains(codec) { continue }
+            let unknownCodec = f.vcodec.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if ext == "mp4" && codecFamily(f.vcodec) == nil && !unknownCodec { continue }
+            if ext == "webm" && !["VP9", "VP8", "AV1"].contains(codec) && !unknownCodec { continue }
             seenProgressive.insert(f.formatId)
             let h = Int(height.rounded())
             let suffix = ext == "mp4" ? "" : " (\(ext.uppercased()))"
+            let displayCodec = codec == "Video" ? ext.uppercased() : codec
             var detail = "\(ext.uppercased()) · single file · no merging"
             if ext == "webm" { detail += " · use an external player" }
             plans.append(DownloadPlan(
                 selector: f.formatId,
-                title: "\(heightLabel(h, fps: f.fps)) · \(codec)\(suffix)",
+                title: "\(heightLabel(h, fps: f.fps)) · \(displayCodec)\(suffix)",
                 detail: detail,
                 mediaType: .video,
                 ext: ext,

@@ -25,6 +25,7 @@ import sys
 import time
 import traceback
 import zipfile
+from urllib.parse import urlsplit
 
 try:  # built-in module registered by the C shim on iOS
     import _imbellisbridge as _bridge  # type: ignore
@@ -515,23 +516,85 @@ def _num(value):
         return None
 
 
+_AUDIO_ONLY_EXTS = {
+    "m4a", "m4b", "mp3", "aac", "flac", "opus", "ogg", "oga",
+    "wav", "weba", "mka", "mp2", "wma", "alac", "aiff", "aif",
+}
+
+
+def _codec_state(value) -> str:
+    """Classify a yt-dlp codec field as present, explicit 'none', or unknown.
+
+    Some extractors omit vcodec/acodec entirely for generic single-file media.
+    yt-dlp leaves those fields as None, which must not be confused with the
+    explicit string 'none' it uses for separate video-only or audio-only streams.
+    """
+    if value is None:
+        return "unknown"
+    text = str(value).strip().lower()
+    if text in ("", "unknown", "unknown_video", "unknown_audio"):
+        return "unknown"
+    if text == "none":
+        return "none"
+    return "present"
+
+
+def _format_ext(fmt: dict) -> str:
+    ext = str(fmt.get("ext") or "").strip().lower()
+    if ext:
+        return ext
+    url = str(fmt.get("url") or "")
+    if not url:
+        return ""
+    base = os.path.basename(urlsplit(url).path)
+    if "." not in base:
+        return ""
+    return base.rsplit(".", 1)[-1].strip().lower()
+
+
 def _normalize_format(fmt: dict) -> dict | None:
     fid = fmt.get("format_id")
     if fid is None:
         return None
-    vcodec = str(fmt.get("vcodec") or "none")
-    acodec = str(fmt.get("acodec") or "none")
-    has_video = vcodec != "none"
-    has_audio = acodec != "none"
+    v_state = _codec_state(fmt.get("vcodec"))
+    a_state = _codec_state(fmt.get("acodec"))
+    ext = _format_ext(fmt)
+    audio_container = ext in _AUDIO_ONLY_EXTS
+
+    if v_state == "unknown" and a_state == "unknown":
+        # Generic single-file media with no codec metadata: audio-only for
+        # audio containers, otherwise assume a normal muxed video file.
+        has_video = not audio_container
+        has_audio = True
+    elif v_state == "unknown":
+        if a_state == "none":
+            has_video, has_audio = True, False
+        else:
+            has_video, has_audio = not audio_container, True
+    elif a_state == "unknown":
+        if v_state == "none":
+            has_video, has_audio = False, True
+        else:
+            has_video, has_audio = True, True
+    else:
+        has_video = v_state != "none"
+        has_audio = a_state != "none"
+
+    vcodec = str(fmt.get("vcodec") or "").strip()
+    acodec = str(fmt.get("acodec") or "").strip()
+    if _codec_state(vcodec) != "present":
+        vcodec = ""
+    if _codec_state(acodec) != "present":
+        acodec = ""
     return {
         "formatId": str(fid),
         "formatNote": str(fmt.get("format_note") or ""),
-        "ext": str(fmt.get("ext") or ""),
+        "ext": ext,
         "width": _num(fmt.get("width")),
         "height": _num(fmt.get("height")),
         "fps": _num(fmt.get("fps")),
-        "vcodec": "" if vcodec == "none" else vcodec,
-        "acodec": "" if acodec == "none" else acodec,
+        "vcodec": vcodec,
+        "acodec": acodec,
         "videoExt": str(fmt.get("video_ext") or ""),
         "audioExt": str(fmt.get("audio_ext") or ""),
         "resolution": str(fmt.get("resolution") or ""),
@@ -542,7 +605,7 @@ def _normalize_format(fmt: dict) -> dict | None:
         "vbr": _num(fmt.get("vbr")),
         "abr": _num(fmt.get("abr")),
         "asr": _num(fmt.get("asr")),
-        "protocol": str(fmt.get("protocol") or ""),
+        "protocol": str(fmt.get("protocol") or "https"),
         "dynamicRange": str(fmt.get("dynamic_range") or ""),
         "hasVideo": has_video,
         "hasAudio": has_audio,

@@ -21,6 +21,24 @@ jobs:
       - name: Fetch tags
         run: git fetch --tags --force
 
+      - name: Check semantic version
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="$(python3 -c "import plistlib; print(plistlib.load(open('Info.plist', 'rb'))['CFBundleShortVersionString'])")"
+          BUILD="$(python3 -c "import plistlib; print(plistlib.load(open('Info.plist', 'rb'))['CFBundleVersion'])")"
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Release tag must use semantic versioning like v1.2.3 (got $TAG)" >&2
+            exit 1
+          fi
+          if [ "$TAG" != "v${VERSION}" ]; then
+            echo "Release tag $TAG does not match Info.plist version v${VERSION}" >&2
+            exit 1
+          fi
+          if ! printf '%s' "$BUILD" | grep -Eq '^[1-9][0-9]*$'; then
+            echo "Info.plist CFBundleVersion must be a positive integer (got $BUILD)" >&2
+            exit 1
+          fi
+
       - name: Install xtool
         run: brew install xtool-org/tap/xtool
 

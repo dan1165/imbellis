@@ -86,6 +86,46 @@ class HostOfflineTests(unittest.TestCase):
         self.assertTrue(audio["isAudioOnly"])
         self.assertIn("original (default)", audio["formatNote"])
 
+    def test_normalize_formats_with_missing_codec_metadata(self) -> None:
+        # Some extractors return generic direct media without vcodec/acodec keys.
+        # yt-dlp leaves those fields as None, which must be treated as unknown
+        # progressive media instead of an unusable no-video/no-audio format.
+        generic_video = imbellis_host._normalize_format({
+            "format_id": "720p",
+            "url": "https://cdn.example.com/file.mp4?token=1",
+            "height": 720,
+            "vcodec": None,
+            "acodec": None,
+        })
+        self.assertEqual(generic_video["ext"], "mp4")
+        self.assertTrue(generic_video["hasVideo"])
+        self.assertTrue(generic_video["hasAudio"])
+        self.assertTrue(generic_video["isProgressive"])
+        self.assertFalse(generic_video["isVideoOnly"])
+        self.assertFalse(generic_video["isAudioOnly"])
+        self.assertEqual(generic_video["vcodec"], "")
+        self.assertEqual(generic_video["acodec"], "")
+
+        generic_audio = imbellis_host._normalize_format({
+            "format_id": "audio",
+            "url": "https://cdn.example.com/file.m4a",
+            "vcodec": None,
+            "acodec": None,
+        })
+        self.assertEqual(generic_audio["ext"], "m4a")
+        self.assertFalse(generic_audio["hasVideo"])
+        self.assertTrue(generic_audio["hasAudio"])
+        self.assertTrue(generic_audio["isAudioOnly"])
+
+        explicit_none = imbellis_host._normalize_format({
+            "format_id": "video-only",
+            "ext": "mp4",
+            "vcodec": None,
+            "acodec": "none",
+        })
+        self.assertTrue(explicit_none["isVideoOnly"])
+        self.assertFalse(explicit_none["hasAudio"])
+
     def test_audio_language_labels(self) -> None:
         en = imbellis_host._normalize_format({
             "format_id": "140-8", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2",

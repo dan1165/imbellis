@@ -85,4 +85,6 @@ python3 scripts/generate_icon.py
 - `.github/workflows/ci.yml` runs host tests, core tests, builds the IPA, verifies it and uploads the artifact.
 - `.github/workflows/release.yml` runs on tags like `v1.0.0`, builds the IPA, generates `CHANGELOG.md` from git history and publishes the GitHub release with the IPA, checksum and changelog.
 
+Versioning uses semantic versioning (`MAJOR.MINOR.PATCH`). Set `CFBundleShortVersionString` in `Info.plist` to the new version, increment `CFBundleVersion`, and push a matching tag such as `v1.0.1`; the release workflow rejects tags that do not match `Info.plist`.
+
 After a new release, update `altstore.json` with the new version, build number, release date, download URL and IPA size so AltStore and SideStore users receive the update.

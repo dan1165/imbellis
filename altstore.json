@@ -6,7 +6,9 @@
   "headerURL": "https://raw.githubusercontent.com/dan1165/imbellis/main/docs/assets/header.png",
   "website": "https://github.com/dan1165/imbellis",
   "tintColor": "#0A84FF",
-  "featuredApps": ["com.dan1165.imbellis"],
+  "featuredApps": [
+    "com.dan1165.imbellis"
+  ],
   "apps": [
     {
       "name": "Imbellis",
@@ -41,12 +43,12 @@
       ],
       "versions": [
         {
-          "version": "1.0.0",
-          "buildVersion": "1",
+          "version": "1.0.1",
+          "buildVersion": "2",
           "date": "2026-12-28",
-          "localizedDescription": "Initial beta release.",
-          "downloadURL": "https://github.com/dan1165/imbellis/releases/download/v1.0.0/Imbellis-1.0.0-unsigned.ipa",
-          "size": 26290943,
+          "localizedDescription": "Fix downloads for formats without codec metadata and improve format compatibility.",
+          "downloadURL": "https://github.com/dan1165/imbellis/releases/download/v1.0.1/Imbellis-1.0.1-unsigned.ipa",
+          "size": 26172832,
           "minOSVersion": "17.0"
         }
       ],
@@ -58,14 +60,14 @@
   ],
   "news": [
     {
-      "title": "Imbellis 1.0.0 beta",
-      "identifier": "imbellis-1.0.0-beta",
-      "caption": "First public beta release of Imbellis.",
+      "title": "Imbellis 1.0.1 beta",
+      "identifier": "imbellis-1.0.1-beta",
+      "caption": "Format compatibility fix and build improvements.",
       "date": "2026-12-28",
       "tintColor": "#0A84FF",
       "imageURL": "https://raw.githubusercontent.com/dan1165/imbellis/main/docs/assets/header.png",
       "notify": true,
-      "url": "https://github.com/dan1165/imbellis/releases/tag/v1.0.0",
+      "url": "https://github.com/dan1165/imbellis/releases/tag/v1.0.1",
       "appID": "com.dan1165.imbellis"
     }
   ]
