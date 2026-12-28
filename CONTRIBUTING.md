@@ -19,7 +19,7 @@ Requirements:
 - Python 3.
 - Pillow only for icon changes.
 
-The bundled runtime and vendor folders are committed to the repository, so a fresh clone can build without downloading dependencies.
+The bundled runtime and vendor folders are committed to the repository, so a fresh clone can build without downloading dependencies. See [BUILDING.md](BUILDING.md) for the full build and test instructions.
 
 ## Tests and checks
 

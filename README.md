@@ -31,45 +31,9 @@ Notes:
 - On iOS 26 and later, background downloads use Continuous Background Tasks. Older versions use the standard background time limit.
 - DRM-protected content is not supported.
 
-## Build from source
+## Building
 
-Requirements:
-
-- macOS with Xcode 26, or Linux/macOS with [xtool](https://github.com/xtool-org/xtool) and the iOS SDK installed.
-- Python 3.
-- Pillow only if you regenerate the app icon.
-
-```bash
-git clone https://github.com/dan1165/imbellis.git
-cd imbellis
-
-# Run tests
-./scripts/test_core.sh
-python3 scripts/test_host.py
-
-# Build the unsigned IPA
-./scripts/build_ipa.sh
-python3 scripts/verify_ipa.py
-```
-
-Build outputs:
-
-- `dist/Imbellis-1.0.0-unsigned.ipa`
-- `dist/Imbellis-unsigned.ipa`
-- `dist/Imbellis-1.0.0-unsigned.ipa.sha256`
-
-Refresh bundled dependencies if needed:
-
-```bash
-./scripts/fetch_deps.sh
-./scripts/fetch_ffmpeg.sh
-```
-
-Regenerate the icon:
-
-```bash
-python3 scripts/generate_icon.py
-```
+Build instructions, test commands and dependency scripts are in [BUILDING.md](BUILDING.md).
 
 ## Project layout
 
@@ -82,6 +46,7 @@ Vendor/                  Python and FFmpeg frameworks and headers
 Tests/                   Core unit tests
 scripts/                 Build, dependency, test and verification scripts
 docs/                    Short architecture notes
+BUILDING.md              Build and test instructions
 ```
 
 ## Contributing
