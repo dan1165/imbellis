@@ -48,7 +48,7 @@
           "date": "2026-12-28",
           "localizedDescription": "Fix downloads for formats without codec metadata and improve format compatibility.",
           "downloadURL": "https://github.com/dan1165/imbellis/releases/download/v1.0.1/Imbellis-1.0.1-unsigned.ipa",
-          "size": 26172832,
+          "size": 26294295,
           "minOSVersion": "17.0"
         }
       ],
