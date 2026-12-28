@@ -1,0 +1,68 @@
+name: Bug report
+description: Report a crash, broken download, UI issue or build problem.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Imbellis is in beta. Please include as much detail as you can so the issue can be reproduced.
+  - type: input
+    id: version
+    attributes:
+      label: Imbellis version
+      description: Shown in Settings or the IPA filename.
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and iOS version
+      placeholder: "iPhone 15, iOS 26.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Download or analysis
+        - Format or FFmpeg post-processing
+        - Cookies or sign-in
+        - Library / saved media
+        - Settings or updates
+        - Share Extension
+        - Build or installation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Paste ...
+        3. Tap ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Paste relevant logs, error text or screenshots. Remove personal links and cookies.
+    validations:
+      required: false

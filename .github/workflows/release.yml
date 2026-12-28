@@ -1,0 +1,102 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Publish unsigned IPA
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Fetch tags
+        run: git fetch --tags --force
+
+      - name: Install xtool
+        run: brew install xtool-org/tap/xtool
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          xtool --version
+          xtool sdk status || true
+
+      - name: Run core tests
+        run: ./scripts/test_core.sh
+
+      - name: Run host tests
+        run: python3 scripts/test_host.py
+
+      - name: Build unsigned IPA
+        run: ./scripts/build_ipa.sh
+
+      - name: Verify IPA structure
+        run: python3 scripts/verify_ipa.py
+
+      - name: Build changelog
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="$(python3 -c "import plistlib; print(plistlib.load(open('Info.plist', 'rb')).get('CFBundleShortVersionString', '1.0.0'))")"
+          PREVIOUS="$(git tag --list 'v*' --sort=-v:refname | grep -v "^${TAG}$" | head -n 1 || true)"
+          {
+            echo "> **Beta:** Imbellis is still in beta and will receive frequent updates."
+            echo
+            echo "## Imbellis ${TAG#v}"
+            echo
+            echo "Commit: \`${GITHUB_SHA}\`"
+            echo
+            if [ -n "$PREVIOUS" ]; then
+              echo "Changes since \`${PREVIOUS}\`:"
+              echo
+              git log --pretty=format:'- %s (%h)' "${PREVIOUS}..${TAG}"
+              echo
+              echo
+              echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${PREVIOUS}...${TAG}"
+            else
+              echo "Initial beta release."
+              echo
+              echo "- Native SwiftUI app for iPhone and iPad"
+              echo "- Video, audio and playlist downloads with yt-dlp"
+              echo "- FFmpeg merging, conversion, subtitles, thumbnails, metadata and SponsorBlock"
+              echo "- Cookie profiles, command templates, download archive and network controls"
+              echo "- In-app yt-dlp updates and app update checks"
+              echo "- Share Extension, Quick Look preview, sharing and file management"
+              echo "- Standard iOS light and dark appearance"
+              echo
+              echo "**Install:** Download \`Imbellis-${VERSION}-unsigned.ipa\`, sign it with your own certificate or Apple ID, and install on iOS 17 or later."
+              echo
+              echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/commits/${TAG}"
+            fi
+          } > CHANGELOG.md
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="$(python3 -c "import plistlib; print(plistlib.load(open('Info.plist', 'rb')).get('CFBundleShortVersionString', '1.0.0'))")"
+          TITLE="Imbellis ${TAG#v}"
+          ASSETS=(
+            "dist/Imbellis-${VERSION}-unsigned.ipa"
+            "dist/Imbellis-${VERSION}-unsigned.ipa.sha256"
+            "CHANGELOG.md"
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TITLE" --notes-file CHANGELOG.md --prerelease=false
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
+          else
+            gh release create "$TAG" "${ASSETS[@]}" \
+              --title "$TITLE" \
+              --notes-file CHANGELOG.md \
+              --target "$GITHUB_SHA"
+          fi

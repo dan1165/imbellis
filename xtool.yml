@@ -1,0 +1,17 @@
+version: 1
+product: Imbellis
+bundleID: com.dan1165.imbellis
+infoPath: Info.plist
+iconPath: icon.png
+resources:
+  - Runtime/python
+  - Runtime/host
+  - Runtime/yt-dlp
+  - Runtime/cacert.pem
+  - Runtime/ExtensionFrameworks
+extensions:
+  - product: ImbellisShare
+    bundleID: com.dan1165.imbellis.share
+    infoPath: ShareExtension/Info.plist
+    resources:
+      - icon.png
