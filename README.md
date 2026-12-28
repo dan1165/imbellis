@@ -4,6 +4,16 @@ Imbellis is a native SwiftUI media downloader for iPhone and iPad. It downloads 
 
 > **Beta:** Imbellis is still in beta and will receive frequent updates. Features, interface and behavior may change between releases. Please report bugs and share ideas in [Issues](https://github.com/dan1165/imbellis/issues).
 
+[![Download latest IPA](https://img.shields.io/badge/Download_Latest_IPA-0A84FF?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/dan1165/imbellis/releases/latest/download/Imbellis-unsigned.ipa)
+[![Latest release](https://img.shields.io/github/v/release/dan1165/imbellis?style=for-the-badge&label=Release)](https://github.com/dan1165/imbellis/releases/latest)
+[![License: GPLv3](https://img.shields.io/badge/License-GPLv3-blue?style=for-the-badge)](LICENSE)
+
+## Demo
+
+[![Imbellis demo](docs/assets/demo.gif)](docs/assets/demo.mp4)
+
+[Watch the full demo video (MP4)](docs/assets/demo.mp4)
+
 ## Features
 
 - Native SwiftUI interface with iOS system light and dark appearance.
@@ -18,15 +28,39 @@ Imbellis is a native SwiftUI media downloader for iPhone and iPad. It downloads 
 
 Imbellis is distributed as an **unsigned IPA** on the [Releases](https://github.com/dan1165/imbellis/releases) page.
 
-1. Download the IPA from the [Releases](https://github.com/dan1165/imbellis/releases) page.
-2. Sign it with your own Apple ID or certificate using a sideloading tool such as Sideloadly, AltStore/SideStore, or TrollStore.
-3. Install it on an iPhone or iPad running iOS 17 or later.
+**[Download latest IPA](https://github.com/dan1165/imbellis/releases/latest/download/Imbellis-unsigned.ipa)** · [All releases](https://github.com/dan1165/imbellis/releases) · [SHA-256 checksum](https://github.com/dan1165/imbellis/releases/latest)
 
-Each release includes `Imbellis-<version>-unsigned.ipa`, a matching `.sha256` checksum file and `CHANGELOG.md`.
+Each release includes `Imbellis-<version>-unsigned.ipa`, `Imbellis-unsigned.ipa`, a matching `.sha256` checksum file and `CHANGELOG.md`.
 
-Notes:
+### AltStore / SideStore
 
-- No certificate or provisioning profile is included. You must sign the app yourself.
+Add Imbellis as a source:
+
+```text
+https://raw.githubusercontent.com/dan1165/imbellis/main/altstore.json
+```
+
+1. Open **AltStore** or **SideStore**.
+2. Go to **Sources** and tap **+**.
+3. Paste the source URL above and add it.
+4. Install **Imbellis** from the source.
+
+AltStore and SideStore sign the app with your Apple ID during installation.
+
+### Sideloadly
+
+1. Download the latest IPA from [Releases](https://github.com/dan1165/imbellis/releases).
+2. Open the IPA in Sideloadly and sign it with your Apple ID.
+3. Connect your iPhone or iPad and install.
+
+### TrollStore
+
+On supported iOS versions, open the IPA with TrollStore to install it without signing.
+
+### Requirements and notes
+
+- iOS 17 or later, arm64 iPhone or iPad.
+- No certificate or provisioning profile is included.
 - The Share Extension must be signed with the same identity as the main app.
 - On iOS 26 and later, background downloads use Continuous Background Tasks. Older versions use the standard background time limit.
 - DRM-protected content is not supported.

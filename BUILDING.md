@@ -12,7 +12,8 @@ Runtime/                 Bundled yt-dlp, CPython runtime and helper scripts
 Vendor/                  Python and FFmpeg frameworks and headers
 Tests/                   Core unit tests
 scripts/                 Build, dependency, test and verification scripts
-docs/                    Short architecture notes
+docs/                    Architecture notes and demo/screenshot assets
+altstore.json            AltStore and SideStore source
 BUILDING.md              Build, test and project layout instructions
 ```
 
@@ -83,3 +84,5 @@ python3 scripts/generate_icon.py
 
 - `.github/workflows/ci.yml` runs host tests, core tests, builds the IPA, verifies it and uploads the artifact.
 - `.github/workflows/release.yml` runs on tags like `v1.0.0`, builds the IPA, generates `CHANGELOG.md` from git history and publishes the GitHub release with the IPA, checksum and changelog.
+
+After a new release, update `altstore.json` with the new version, build number, release date, download URL and IPA size so AltStore and SideStore users receive the update.

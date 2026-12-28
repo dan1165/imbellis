@@ -89,6 +89,7 @@ jobs:
           ASSETS=(
             "dist/Imbellis-${VERSION}-unsigned.ipa"
             "dist/Imbellis-${VERSION}-unsigned.ipa.sha256"
+            "dist/Imbellis-unsigned.ipa"
             "CHANGELOG.md"
           )
           if gh release view "$TAG" >/dev/null 2>&1; then

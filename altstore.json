@@ -1,0 +1,72 @@
+{
+  "name": "Imbellis",
+  "subtitle": "Native SwiftUI media downloader for iPhone and iPad.",
+  "description": "Imbellis is a native SwiftUI media downloader for iPhone and iPad. It downloads video, audio and playlists using yt-dlp and FFmpeg running on-device.\n\nImbellis is in beta and receives frequent updates. Source code and issue tracker: https://github.com/dan1165/imbellis",
+  "iconURL": "https://raw.githubusercontent.com/dan1165/imbellis/main/icon.png",
+  "headerURL": "https://raw.githubusercontent.com/dan1165/imbellis/main/docs/assets/header.png",
+  "website": "https://github.com/dan1165/imbellis",
+  "tintColor": "#0A84FF",
+  "featuredApps": ["com.dan1165.imbellis"],
+  "apps": [
+    {
+      "name": "Imbellis",
+      "bundleIdentifier": "com.dan1165.imbellis",
+      "developerName": "dan1165",
+      "subtitle": "Native SwiftUI media downloader",
+      "localizedDescription": "Download video, audio and playlists with yt-dlp and FFmpeg running on-device. Includes format selection, FFmpeg merging and conversion, subtitles, thumbnails, metadata, SponsorBlock, cookie profiles, command templates, a Share Extension and in-app updates.\n\nImbellis is in beta and will receive frequent updates. It does not bypass DRM or paid access.",
+      "iconURL": "https://raw.githubusercontent.com/dan1165/imbellis/main/icon.png",
+      "tintColor": "#0A84FF",
+      "category": "utilities",
+      "screenshots": [
+        {
+          "imageURL": "https://raw.githubusercontent.com/dan1165/imbellis/main/docs/assets/screenshot-home.jpg",
+          "width": 1260,
+          "height": 2736
+        },
+        {
+          "imageURL": "https://raw.githubusercontent.com/dan1165/imbellis/main/docs/assets/screenshot-configure.jpg",
+          "width": 1260,
+          "height": 2736
+        },
+        {
+          "imageURL": "https://raw.githubusercontent.com/dan1165/imbellis/main/docs/assets/screenshot-downloading.jpg",
+          "width": 1260,
+          "height": 2736
+        },
+        {
+          "imageURL": "https://raw.githubusercontent.com/dan1165/imbellis/main/docs/assets/screenshot-saved.jpg",
+          "width": 1260,
+          "height": 2736
+        }
+      ],
+      "versions": [
+        {
+          "version": "1.0.0",
+          "buildVersion": "1",
+          "date": "2026-12-28",
+          "localizedDescription": "Initial beta release.",
+          "downloadURL": "https://github.com/dan1165/imbellis/releases/download/v1.0.0/Imbellis-1.0.0-unsigned.ipa",
+          "size": 26290943,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ],
+  "news": [
+    {
+      "title": "Imbellis 1.0.0 beta",
+      "identifier": "imbellis-1.0.0-beta",
+      "caption": "First public beta release of Imbellis.",
+      "date": "2026-12-28",
+      "tintColor": "#0A84FF",
+      "imageURL": "https://raw.githubusercontent.com/dan1165/imbellis/main/docs/assets/header.png",
+      "notify": true,
+      "url": "https://github.com/dan1165/imbellis/releases/tag/v1.0.0",
+      "appID": "com.dan1165.imbellis"
+    }
+  ]
+}
