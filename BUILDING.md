@@ -1,6 +1,20 @@
 # Building Imbellis
 
-This guide explains how to build the unsigned Imbellis IPA from source.
+This guide explains how to build the unsigned Imbellis IPA from source and describes the project layout.
+
+## Project layout
+
+```text
+Sources/ImbellisApp/     SwiftUI app, download UI and models
+Sources/ImbellisCore/    Pure Foundation models, settings and format planner
+Sources/ImbellisShare/   Share Extension
+Runtime/                 Bundled yt-dlp, CPython runtime and helper scripts
+Vendor/                  Python and FFmpeg frameworks and headers
+Tests/                   Core unit tests
+scripts/                 Build, dependency, test and verification scripts
+docs/                    Short architecture notes
+BUILDING.md              Build, test and project layout instructions
+```
 
 ## Requirements
 

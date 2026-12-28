@@ -31,23 +31,9 @@ Notes:
 - On iOS 26 and later, background downloads use Continuous Background Tasks. Older versions use the standard background time limit.
 - DRM-protected content is not supported.
 
-## Building
+## Building & project layout
 
-Build instructions, test commands and dependency scripts are in [BUILDING.md](BUILDING.md).
-
-## Project layout
-
-```text
-Sources/ImbellisApp/     SwiftUI app, download UI and models
-Sources/ImbellisCore/    Pure Foundation models, settings and format planner
-Sources/ImbellisShare/   Share Extension
-Runtime/                 Bundled yt-dlp, CPython runtime and helper scripts
-Vendor/                  Python and FFmpeg frameworks and headers
-Tests/                   Core unit tests
-scripts/                 Build, dependency, test and verification scripts
-docs/                    Short architecture notes
-BUILDING.md              Build and test instructions
-```
+Build instructions, test commands, dependency scripts and the project layout are in [BUILDING.md](BUILDING.md).
 
 ## Contributing
 
