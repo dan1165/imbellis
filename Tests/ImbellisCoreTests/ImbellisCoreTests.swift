@@ -76,6 +76,22 @@ final class ImbellisCoreTests: XCTestCase {
         XCTAssertNil(URLTools.extractFirstURL(from: "hello world"))
     }
 
+    func testExtractAllURLsForBatchDownloads() {
+        let text = """
+        First: https://youtu.be/abc123, second:
+        https://vimeo.com/123456 and duplicate https://youtu.be/abc123
+        bare example.com/one and example.com/two
+        """
+        XCTAssertEqual(URLTools.extractAllURLs(from: text), [
+            "https://youtu.be/abc123",
+            "https://vimeo.com/123456",
+            "https://example.com/one",
+            "https://example.com/two",
+        ])
+        XCTAssertEqual(URLTools.extractAllURLs(from: "just words"), [])
+        XCTAssertEqual(URLTools.extractAllURLs(from: "https://example.com/watch?v=1."), ["https://example.com/watch?v=1"])
+    }
+
     func testDeepLinkExtraction() {
         let link = URL(string: "imbellis://download?url=https%3A%2F%2Fyoutu.be%2Fabc123")!
         XCTAssertEqual(URLTools.extractSharedURL(from: link), "https://youtu.be/abc123")
@@ -320,6 +336,8 @@ final class ImbellisCoreTests: XCTestCase {
         XCTAssertEqual(settings.ytdlpChannel, .nightly)
         XCTAssertEqual(settings.ytdlpUpdateInterval, .weekly)
         XCTAssertEqual(settings.concurrentFragments, 8)
+        XCTAssertEqual(settings.maxConcurrentDownloads, 2)
+        XCTAssertEqual(settings.clampedMaxConcurrentDownloads, 2)
         XCTAssertEqual(settings.subtitleLanguages, "en.*,.*-orig")
         XCTAssertEqual(settings.videoPreference, .compatibility)
         XCTAssertEqual(settings.maxResolution, 1080)
@@ -335,7 +353,22 @@ final class ImbellisCoreTests: XCTestCase {
         XCTAssertEqual(settings.concurrentFragments, 4)
         XCTAssertEqual(settings.ytdlpChannel, .stable)
         XCTAssertEqual(settings.maxResolution, 1080)
+        XCTAssertEqual(settings.maxConcurrentDownloads, 2)
         XCTAssertTrue(settings.ytdlpAutoUpdate)
+    }
+
+    func testPausedTaskIsResumableAndPersists() throws {
+        let task = DownloadTask(
+            url: "https://example.com/v", kind: .video, title: "Paused",
+            state: .paused, stage: "Paused", progress: 0.4, downloadedBytes: 400,
+            totalBytes: 1000, partialPaths: ["Imbellis/Video/video.mp4.part"]
+        )
+        XCTAssertFalse(task.isActive)
+        XCTAssertFalse(task.isTerminal)
+        let data = try JSONEncoder().encode(task)
+        let decoded = try JSONDecoder().decode(DownloadTask.self, from: data)
+        XCTAssertEqual(decoded.state, .paused)
+        XCTAssertEqual(decoded.partialPaths, ["Imbellis/Video/video.mp4.part"])
     }
 
     func testHostOptionsIncludeOnlyEnabledCookies() {

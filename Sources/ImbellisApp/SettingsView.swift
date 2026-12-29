@@ -146,7 +146,7 @@ struct SettingsView: View {
     }
 
     private func networkSummary(_ s: ImbellisSettings) -> String {
-        var parts: [String] = ["\(s.concurrentFragments) fragments"]
+        var parts: [String] = ["\(s.clampedMaxConcurrentDownloads) at once", "\(s.concurrentFragments) fragments"]
         if s.proxyEnabled { parts.append("proxy") }
         if s.rateLimitEnabled { parts.append("rate limit") }
         if s.forceIPv4 { parts.append("IPv4") }
@@ -441,7 +441,7 @@ struct FormatSettingsView: View {
             } header: {
                 SettingsSectionHeader("Video")
             } footer: {
-                Text("Compatibility picks the best H.264 + AAC MP4 (fast stream-copy merge, plays in Quick Look on every iOS 17 iPhone). Best quality prefers AV1, then HEVC, VP9 and H.264 at the highest resolution under the cap. MP4 + M4A and WebM + Opus pairs are merged on-device by the bundled FFmpeg library; cross-container pairs become MKV. Format selection lists WebM/VP9 + Opus plans too; choose MP4 as the container to transcode them into a Quick Look-compatible file.")
+                Text("Compatibility prefers H.264 + AAC. Best quality prefers AV1, then HEVC, VP9 and H.264. FFmpeg merges streams and can transcode to MP4.")
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -466,7 +466,7 @@ struct FormatSettingsView: View {
             } header: {
                 SettingsSectionHeader("Audio")
             } footer: {
-                Text("Audio-only downloads use yt-dlp's extract-audio step through the bundled FFmpeg library. M4A (AAC) is the default and plays everywhere; MP3, FLAC and Opus are also available. Choose Original to keep the source container (for example WebM/Opus) without conversion. Track number, album, date, title and cover art can be embedded from the Subtitles, artwork & playlists screen.")
+                Text("M4A (AAC) is the default. MP3, FLAC, Opus and Original are also available.")
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -479,14 +479,14 @@ struct FormatSettingsView: View {
             } header: {
                 SettingsSectionHeader("Engine")
             } footer: {
-                Text("Imbellis links an FFmpeg CLI library into the app so yt-dlp's own post-processors (merger, extract-audio, recoder, remuxer, metadata, subtitles, thumbnails, SponsorBlock cut) run in-process. No helper executable is launched. AVFoundation remains as a fallback merger only if the FFmpeg bridge is unavailable.")
+                Text("FFmpeg runs inside the app. No helper executable is launched.")
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
             .listRowBackground(Theme.surface)
 
             Section {
-                Text("Format selection now includes single-file MP4/WebM streams and FFmpeg merge pairs for MP4, WebM and MKV. WebM and MKV files are valid downloads but Quick Look cannot preview them; set Video container to MP4 to transcode them to H.264/AAC automatically. HLS-only formats that yt-dlp cannot download as a plain file remain excluded.")
+                Text("WebM and MKV files cannot be previewed in Quick Look. Set Video container to MP4 to transcode them automatically.")
                     .font(.footnote)
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -616,7 +616,7 @@ struct ExtrasSettingsView: View {
             } header: {
                 SettingsSectionHeader("Private downloads")
             } footer: {
-                Text("Private downloads still save their files in the download folder; they are simply not listed in Downloads. You can override this for each download in the configure sheet.")
+                Text("Private downloads still save their files, but are not added to Saved media.")
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -665,15 +665,19 @@ struct NetworkSettingsView: View {
             } header: {
                 SettingsSectionHeader("Connection")
             } footer: {
-                Text("These options are passed to yt-dlp for both analysis and downloads. A custom User-Agent is also sent when cookies are enabled, matching Imbellis's cookie handling.")
+                Text("Passed to yt-dlp for analysis and downloads.")
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
             .listRowBackground(Theme.surface)
 
             Section {
+                Stepper(value: $store.settings.maxConcurrentDownloads, in: 1...4) {
+                    Text("Simultaneous downloads: \(store.settings.clampedMaxConcurrentDownloads)")
+                        .font(.subheadline)
+                }
                 Stepper(value: $store.settings.concurrentFragments, in: 1...32) {
-                    Text("Concurrent fragments: \(store.settings.concurrentFragments)")
+                    Text("Connections per download: \(store.settings.concurrentFragments)")
                         .font(.subheadline)
                 }
                 Toggle("Rate limit downloads", isOn: $store.settings.rateLimitEnabled)
@@ -691,7 +695,7 @@ struct NetworkSettingsView: View {
             } header: {
                 SettingsSectionHeader("Speed")
             } footer: {
-                Text("Concurrent fragments speed up segmented downloads. The rate limit is applied per download. Invalid rate values are ignored rather than stopping the download.")
+                Text("Simultaneous downloads controls how many videos run at once (1–4). Connections per download applies inside each download.")
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -741,5 +745,8 @@ struct NetworkSettingsView: View {
         .navigationTitle("Network & advanced")
         .navigationBarTitleDisplayMode(.inline)
         .tint(Theme.accent)
+        .onChange(of: store.settings.maxConcurrentDownloads) { _, _ in
+            app.startNextIfNeeded()
+        }
     }
 }

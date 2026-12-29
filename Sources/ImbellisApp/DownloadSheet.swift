@@ -485,7 +485,7 @@ struct DownloadSheet: View {
             SectionHeader("Advanced")
             DisclosureGroup {
                 VStack(alignment: .leading, spacing: 14) {
-                    Toggle("Keep private (hide from Downloads)", isOn: $effective.privateMode)
+                    Toggle("Keep private (skip Saved media)", isOn: $effective.privateMode)
                         .font(.subheadline)
                         .tint(Theme.accent)
                     Toggle("Subfolder for this extractor", isOn: $effective.subdirectoryExtractor)
@@ -790,7 +790,7 @@ struct FormatPickerView: View {
                     .imbellisCard()
                 }
 
-                Text("Imbellis lists single-file MP4/WebM streams and FFmpeg merge pairs for MP4, WebM and MKV. WebM/VP9 + Opus is supported; choose “MP4 — H.264/AAC compatible” as the video container to transcode it into a Quick Look-playable file. HLS-only formats that yt-dlp cannot download as a plain file remain omitted.")
+                Text("WebM and MKV files need an external player. Choose MP4 as the video container to transcode them.")
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -147,6 +147,8 @@ public struct ImbellisSettings: Codable, Equatable, Sendable {
     public var videoPreference: VideoPreference = .compatibility
     public var maxResolution: Int = 1080
     public var concurrentFragments: Int = 8
+    /// How many separate video/audio tasks may download at the same time.
+    public var maxConcurrentDownloads: Int = 2
 
     // Extras
     public var writeSubtitles: Bool = false
@@ -201,7 +203,7 @@ public struct ImbellisSettings: Codable, Equatable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case videoPreference, maxResolution, concurrentFragments
+        case videoPreference, maxResolution, concurrentFragments, maxConcurrentDownloads
         case writeSubtitles, embedSubtitles, keepSubtitleFiles, autoSubtitles, autoTranslatedSubtitles
         case subtitleLanguages, convertSubtitleFormat, writeThumbnail, embedThumbnail, embedMetadata
         case videoContainer, audioFormat, audioQuality, sponsorBlockEnabled, sponsorBlockCategories
@@ -219,6 +221,7 @@ public struct ImbellisSettings: Codable, Equatable, Sendable {
         videoPreference = try c.decodeIfPresent(VideoPreference.self, forKey: .videoPreference) ?? d.videoPreference
         maxResolution = try c.decodeIfPresent(Int.self, forKey: .maxResolution) ?? d.maxResolution
         concurrentFragments = try c.decodeIfPresent(Int.self, forKey: .concurrentFragments) ?? d.concurrentFragments
+        maxConcurrentDownloads = max(1, min(4, try c.decodeIfPresent(Int.self, forKey: .maxConcurrentDownloads) ?? d.maxConcurrentDownloads))
         writeSubtitles = try c.decodeIfPresent(Bool.self, forKey: .writeSubtitles) ?? d.writeSubtitles
         embedSubtitles = try c.decodeIfPresent(Bool.self, forKey: .embedSubtitles) ?? d.embedSubtitles
         keepSubtitleFiles = try c.decodeIfPresent(Bool.self, forKey: .keepSubtitleFiles) ?? d.keepSubtitleFiles
@@ -260,6 +263,11 @@ public struct ImbellisSettings: Codable, Equatable, Sendable {
     public var resolution: ResolutionCap {
         get { ResolutionCap(rawValue: maxResolution) ?? .highest }
         set { maxResolution = newValue.rawValue }
+    }
+
+    public var clampedMaxConcurrentDownloads: Int {
+        get { max(1, min(4, maxConcurrentDownloads)) }
+        set { maxConcurrentDownloads = max(1, min(4, newValue)) }
     }
 
     /// Options dictionary sent to imbellis_host.py.

@@ -204,8 +204,79 @@ class HostOfflineTests(unittest.TestCase):
     def test_cancelled_callback(self) -> None:
         imbellis_host.set_cancel_checker(lambda: True)
         self.assertTrue(imbellis_host.should_cancel())
+        self.assertEqual(imbellis_host.cancel_mode(), 1)
+        imbellis_host.set_cancel_checker(lambda: 2)
+        self.assertEqual(imbellis_host.cancel_mode(), 2)
+        self.assertTrue(imbellis_host.should_cancel())
         imbellis_host.set_cancel_checker(lambda: False)
         self.assertFalse(imbellis_host.should_cancel())
+
+    def test_scoped_cleanup_keeps_other_task_partials(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            own = os.path.join(td, "own.mp4.part")
+            other = os.path.join(td, "other.mp4.part")
+            for path in (own, other):
+                with open(path, "wb") as fh:
+                    fh.write(b"partial")
+            imbellis_host._cleanup_partial([own], td)
+            self.assertFalse(os.path.exists(own))
+            self.assertTrue(os.path.exists(other))
+
+    def test_pause_preserves_partial_and_cancel_removes_only_own(self) -> None:
+        class _FakeCancelled(Exception):
+            pass
+
+        class _FakeYDL:
+            def __init__(self, opts):
+                self.opts = opts
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def download(self, urls):
+                raise _FakeCancelled("Cancelled by user")
+
+        class _FakeModule:
+            YoutubeDL = _FakeYDL
+
+        with tempfile.TemporaryDirectory() as td:
+            part = os.path.join(td, "keep.mp4.part")
+            other = os.path.join(td, "other.mp4.part")
+            for path in (part, other):
+                with open(path, "wb") as fh:
+                    fh.write(b"partial")
+
+            imbellis_host._emitter = lambda raw: self.events.append(json.loads(raw))
+            logger = imbellis_host.HostLogger("t", False)
+
+            imbellis_host.set_cancel_checker(lambda: 2)
+            run = imbellis_host.DownloadRun("t", {}, "video", td, logger)
+            run._touch(part)
+            imbellis_host._run_ydl_download(
+                _FakeModule, {"progress_hooks": []}, ["https://example.com/v"], run,
+                logger=logger, plan={}, media_type="video", output_dir=td,
+                archive_enabled=False, allow_empty=False,
+            )
+            self.assertEqual(self.events[-1]["type"], "paused")
+            self.assertTrue(os.path.exists(part))
+            self.assertTrue(os.path.exists(other))
+
+            imbellis_host.set_cancel_checker(lambda: 1)
+            run2 = imbellis_host.DownloadRun("t2", {}, "video", td, logger)
+            run2._touch(part)
+            imbellis_host._run_ydl_download(
+                _FakeModule, {"progress_hooks": []}, ["https://example.com/v"], run2,
+                logger=logger, plan={}, media_type="video", output_dir=td,
+                archive_enabled=False, allow_empty=False,
+            )
+            self.assertEqual(self.events[-1]["type"], "cancelled")
+            self.assertFalse(os.path.exists(part))
+            self.assertTrue(os.path.exists(other))
+            imbellis_host.set_cancel_checker(lambda: False)
+            imbellis_host.set_emitter(lambda raw: self.events.append(json.loads(raw)))
 
     def test_ffmpeg_postprocessing_arguments(self) -> None:
         argv = imbellis_host._build_download_argv({

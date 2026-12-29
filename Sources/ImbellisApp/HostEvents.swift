@@ -34,6 +34,7 @@ struct HostEvent: Codable, Sendable {
     var playlistCount: Int?
     var title: String?
     var filename: String?
+    var filePath: String?
     var files: [String]?
     var groups: [HostGroup]?
     var mediaType: String?
@@ -94,14 +95,67 @@ struct DownloadContext: Identifiable, Sendable {
     }
 }
 
+struct BatchItem: Identifiable, Sendable {
+    let id = UUID()
+    let url: String
+    let video: VideoInfo?
+    let playlist: PlaylistInfo?
+
+    var title: String {
+        if let video { return video.title }
+        if let playlist { return playlist.title }
+        return url
+    }
+
+    var author: String {
+        if let video { return video.author }
+        if let playlist { return playlist.author }
+        return ""
+    }
+
+    var thumbnailURL: URL? {
+        let value = video?.thumbnail ?? playlist?.entries.first?.thumbnail ?? ""
+        return URL(string: value)
+    }
+
+    var itemCount: Int {
+        if playlist != nil { return playlist?.entries.count ?? 1 }
+        return 1
+    }
+
+    var isPlaylist: Bool { playlist != nil }
+
+    func suggestedPlan(mediaType: MediaType, settings: ImbellisSettings) -> DownloadPlan? {
+        if let video {
+            return FormatPlanner.suggestedPlan(for: video, mediaType: mediaType, settings: settings)
+        }
+        if playlist != nil {
+            return FormatPlanner.autoPlan(
+                mediaType: mediaType,
+                preference: settings.videoPreference,
+                maxResolution: settings.maxResolution
+            )
+        }
+        return nil
+    }
+}
+
+struct BatchAnalysis: Identifiable, Sendable {
+    let id = UUID()
+    let items: [BatchItem]
+    let failures: [String]
+}
+
 enum HomeSheet: Identifiable {
     case playlist(PlaylistInfo, sourceURL: String)
     case configure(DownloadContext)
+    case batch(BatchAnalysis)
 
     var id: String {
         switch self {
         case .playlist: return "playlist"
         case .configure(let ctx): return "configure-\(ctx.id.uuidString)"
+        case .batch(let batch): return "batch-\(batch.id.uuidString)"
         }
     }
 }
@@ -111,6 +165,7 @@ enum AnalysisState {
     case loading(String)
     case video(VideoInfo)
     case playlist(PlaylistInfo)
+    case batch(BatchAnalysis)
     case failed(String)
 
     var isLoading: Bool {
@@ -125,6 +180,11 @@ enum AnalysisState {
 
     var playlist: PlaylistInfo? {
         if case .playlist(let info) = self { return info }
+        return nil
+    }
+
+    var batch: BatchAnalysis? {
+        if case .batch(let batch) = self { return batch }
         return nil
     }
 }

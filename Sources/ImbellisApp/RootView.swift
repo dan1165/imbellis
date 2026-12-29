@@ -58,6 +58,16 @@ struct RootView: View {
                 model.showBanner("That Imbellis link did not contain a video URL.", style: .error)
             }
         }
+        .sheet(isPresented: Binding(
+            get: { model.appUpdate.showUpdatePopup },
+            set: { isPresented in
+                if !isPresented { model.appUpdate.dismissUpdatePopup() }
+            }
+        )) {
+            UpdateAvailableView()
+                .environment(model)
+                .environment(model.settingsStore)
+        }
     }
 }
 

@@ -43,12 +43,12 @@
       ],
       "versions": [
         {
-          "version": "1.0.1",
-          "buildVersion": "2",
-          "date": "2026-12-28",
-          "localizedDescription": "Fix downloads for formats without codec metadata and improve format compatibility.",
-          "downloadURL": "https://github.com/dan1165/imbellis/releases/download/v1.0.1/Imbellis-1.0.1-unsigned.ipa",
-          "size": 26294295,
+          "version": "1.1.0",
+          "buildVersion": "3",
+          "date": "2026-12-29",
+          "localizedDescription": "Add pause and resume, batch and multi-link downloads, 1–4 simultaneous downloads, in-app update popup and UI polish.",
+          "downloadURL": "https://github.com/dan1165/imbellis/releases/download/v1.1.0/Imbellis-1.1.0-unsigned.ipa",
+          "size": 26271475,
           "minOSVersion": "17.0"
         }
       ],
@@ -60,14 +60,14 @@
   ],
   "news": [
     {
-      "title": "Imbellis 1.0.1 beta",
-      "identifier": "imbellis-1.0.1-beta",
-      "caption": "Format compatibility fix and build improvements.",
+      "title": "Imbellis 1.1.0 beta",
+      "identifier": "imbellis-1.1.0-beta",
+      "caption": "Pause/resume, batch links, simultaneous downloads and update popup.",
       "date": "2026-12-28",
       "tintColor": "#0A84FF",
       "imageURL": "https://raw.githubusercontent.com/dan1165/imbellis/main/docs/assets/header.png",
       "notify": true,
-      "url": "https://github.com/dan1165/imbellis/releases/tag/v1.0.1",
+      "url": "https://github.com/dan1165/imbellis/releases/tag/v1.1.0",
       "appID": "com.dan1165.imbellis"
     }
   ]

@@ -53,9 +53,11 @@ final class AppUpdateManager {
     var releaseNotes: String = ""
     var releasePageURL: URL?
     var lastChecked: Date?
+    var showUpdatePopup = false
 
     private static let releaseAPIURL = URL(string: "https://api.github.com/repos/dan1165/imbellis/releases/latest")!
     static let releasesPageURL = URL(string: "https://github.com/dan1165/imbellis/releases/latest")!
+    private static let dismissedKey = "imbellis.appUpdate.dismissedVersion"
 
     var currentVersion: String {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0.0"
@@ -63,12 +65,22 @@ final class AppUpdateManager {
 
     var isWorking: Bool { phase.isWorking }
 
-    func check() async {
+    func dismissUpdatePopup() {
+        showUpdatePopup = false
+        if !latestVersion.isEmpty {
+            UserDefaults.standard.set(latestVersion, forKey: Self.dismissedKey)
+        }
+    }
+
+    /// Checks GitHub for a newer app release. Silent checks run at launch and only
+    /// surface a popup when a version newer than the current build exists.
+    func check(silent: Bool = false) async {
         guard !phase.isWorking else { return }
         phase = .checking
         latestVersion = ""
         releaseNotes = ""
         releasePageURL = nil
+        showUpdatePopup = false
         defer { lastChecked = Date() }
 
         var request = URLRequest(url: Self.releaseAPIURL)
@@ -101,13 +113,15 @@ final class AppUpdateManager {
             let current = YtdlpVersion(currentVersion)
             if current.isValid, remote > current {
                 phase = .updateAvailable(release.tagName)
+                let dismissed = UserDefaults.standard.string(forKey: Self.dismissedKey)
+                showUpdatePopup = dismissed != release.tagName
             } else {
                 phase = .upToDate(currentVersion)
             }
         } catch is CancellationError {
             phase = .idle
         } catch {
-            phase = .failed(friendlyMessage(for: error))
+            phase = silent ? .idle : .failed(friendlyMessage(for: error))
         }
     }
 

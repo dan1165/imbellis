@@ -22,6 +22,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import traceback
 import zipfile
@@ -38,6 +39,10 @@ _ffmpeg_backend = None
 _loaded_archive_stamp = None
 _ffmpeg_version_cache = None
 _jsc_ready_for = None
+_load_lock = threading.RLock()
+_stdio_lock = threading.Lock()
+_active_runs: dict[int, "DownloadRun"] = {}
+_active_runs_lock = threading.Lock()
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _REDACT_RE = re.compile(r"(https?://)[^/@\s]+:[^/@\s]+@")
 _VIDEO_CODEC_PREFIXES = ("avc1", "av01", "hvc1", "hev1", "vp09", "vp9")
@@ -110,18 +115,28 @@ def _run_ffmpeg_backend(args: list[str]) -> tuple[int, str, str]:
     raise OSError("ffmpeg is not available in this build")
 
 
-def should_cancel() -> bool:
+def cancel_mode() -> int:
+    """0 = run normally, 1 = cancel and discard partials, 2 = pause and keep partials."""
     if _bridge is not None:
         try:
-            return bool(_bridge.should_cancel())
+            if hasattr(_bridge, "request_mode"):
+                return int(_bridge.request_mode())
+            return 1 if _bridge.should_cancel() else 0
         except Exception:
-            return False
+            return 0
     if _cancel_checker is not None:
         try:
-            return bool(_cancel_checker())
+            value = _cancel_checker()
+            if isinstance(value, bool):
+                return 1 if value else 0
+            return int(value or 0)
         except Exception:
-            return False
-    return False
+            return 0
+    return 0
+
+
+def should_cancel() -> bool:
+    return cancel_mode() != 0
 
 
 def emit(payload: dict) -> None:
@@ -322,6 +337,11 @@ def _install_youtube_helpers(yt_dlp) -> None:
 
 
 def load_ytdlp(archive_path: str):
+    with _load_lock:
+        return _load_ytdlp_locked(archive_path)
+
+
+def _load_ytdlp_locked(archive_path: str):
     global _loaded_archive_stamp, _ffmpeg_version_cache
     key = os.path.abspath(os.path.expanduser(archive_path)) if archive_path else ""
     stamp = _archive_stamp(key) if key else None
@@ -967,7 +987,12 @@ class DownloadRun:
         self.finished_parts: list[str] = []
         self.pp_files: dict = {}
         self.pp_order: list = []
+        self.touched_files: list[str] = []
         self.snapshot = _snapshot_files(output_dir)
+
+    def _touch(self, path: str) -> None:
+        if path and path not in self.touched_files:
+            self.touched_files.append(path)
 
     def _check_cancel(self) -> None:
         if should_cancel():
@@ -975,11 +1000,20 @@ class DownloadRun:
             raise DownloadCancelled("Cancelled by user")
 
     def progress_hook(self, d: dict) -> None:
+        raw_filename = d.get("filename") or ""
+        tmp_filename = d.get("tmpfilename") or ""
+        filename = raw_filename or tmp_filename
+        if filename and _is_sidecar_filename(filename):
+            self._check_cancel()
+            return
+        # Record paths before the cancel check so a pause/cancel arriving on the
+        # first hook can still preserve or clean up this task's files.
+        if raw_filename:
+            self._touch(raw_filename)
+        if tmp_filename:
+            self._touch(tmp_filename)
         self._check_cancel()
         status = d.get("status")
-        filename = d.get("filename") or d.get("tmpfilename") or ""
-        if filename and _is_sidecar_filename(filename):
-            return
         info = d.get("info_dict") or {}
         if status == "downloading":
             total = _num(d.get("total_bytes")) or _num(d.get("total_bytes_estimate"))
@@ -1011,6 +1045,7 @@ class DownloadRun:
                     "playlistCount": info.get("n_entries") or info.get("playlist_count"),
                     "title": info.get("title") or "",
                     "filename": os.path.basename(filename) if filename else "",
+                    "filePath": filename,
                 })
         elif status == "finished":
             if filename and filename not in self.finished_parts:
@@ -1064,7 +1099,17 @@ class DownloadRun:
                 add(path)
         if not finals:
             after = _snapshot_files(self.output_dir) - self.snapshot
+            claimed: set[str] = set()
+            with _active_runs_lock:
+                for other in _active_runs.values():
+                    if other is self:
+                        continue
+                    claimed.update(other.touched_files)
+                    claimed.update(other.finished_parts)
+                    claimed.update(other.pp_files.values())
             for path in sorted(after):
+                if path in claimed:
+                    continue
                 name = os.path.basename(path)
                 if name.endswith((".part", ".ytdl", ".temp", ".tmp")) or ".part-Frag" in name:
                     continue
@@ -1234,8 +1279,11 @@ def _parse_ydl_options(argv: list[str], run: DownloadRun, logger: HostLogger, *,
     out_buf = io.StringIO()
     prefix = "Invalid command template" if template else "Invalid download options"
     try:
-        with contextlib.redirect_stderr(err_buf), contextlib.redirect_stdout(out_buf):
-            parsed = parse_options(argv)
+        # redirect_stdout/stderr mutate process-global streams, so keep this short
+        # section serialized when several downloads start at the same time.
+        with _stdio_lock:
+            with contextlib.redirect_stderr(err_buf), contextlib.redirect_stdout(out_buf):
+                parsed = parse_options(argv)
     except SystemExit as exc:
         detail = clean_text(err_buf.getvalue()) or clean_text(out_buf.getvalue()) or "yt-dlp rejected the arguments"
         raise HostError(f"{prefix}: {detail}") from exc
@@ -1289,23 +1337,42 @@ def _groups_for_final_outputs(finals: list[str], output_dirs: list[str]) -> list
 
 
 def _cleanup_partial(files: list[str], output_dir: str) -> None:
-    """Remove temporary/downloaded part files when a job is cancelled."""
+    """Remove files belonging to this run, never other concurrent tasks.
+
+    `files` contains paths touched by this DownloadRun (final names, `.part`
+    paths, and finished parts). Directory-wide cleanup is intentionally avoided
+    because concurrent downloads share the Video/Audio output folders.
+    """
+    by_dir: dict[str, set[str]] = {}
     for path in files:
-        name = os.path.basename(path)
-        candidates = []
-        if FILE_PART_RE.match(name):
-            candidates.append(path)
-        candidates.extend(path + suffix for suffix in (".part", ".ytdl", ".temp", ".tmp"))
-        for candidate in candidates:
-            with contextlib.suppress(Exception):
-                if os.path.isfile(candidate):
-                    os.remove(candidate)
-    if output_dir and os.path.isdir(output_dir):
-        for root, _dirs, names in os.walk(output_dir):
-            for name in names:
-                if name.endswith((".part", ".ytdl")) or ".part-Frag" in name:
+        if not path:
+            continue
+        folder = os.path.dirname(path) or "."
+        by_dir.setdefault(folder, set()).add(os.path.basename(path))
+    for folder, bases in by_dir.items():
+        if not os.path.isdir(folder):
+            continue
+        try:
+            names = os.listdir(folder)
+        except Exception:
+            continue
+        for name in names:
+            full = os.path.join(folder, name)
+            if not os.path.isfile(full) or _is_sidecar_filename(full):
+                continue
+            for base in bases:
+                is_partial = (
+                    name == base
+                    or name.startswith(base + ".part")
+                    or name.startswith(base + "-Frag")
+                    or name.startswith(base + ".ytdl")
+                    or name.startswith(base + ".temp")
+                    or name.startswith(base + ".tmp")
+                )
+                if is_partial:
                     with contextlib.suppress(Exception):
-                        os.remove(os.path.join(root, name))
+                        os.remove(full)
+                    break
 
 
 def _is_cancel_exception(exc: BaseException) -> bool:
@@ -1318,59 +1385,72 @@ def _run_ydl_download(yt_dlp, ydl_opts: dict, urls: list[str], run: DownloadRun,
                       allow_empty: bool) -> None:
     task_id = run.task_id
     emit({"type": "status", "taskId": task_id, "phase": "starting", "message": "Starting yt-dlp"})
-    out_buf = io.StringIO()
+    paused = False
     cancelled = False
+    with _active_runs_lock:
+        _active_runs[id(run)] = run
     try:
-        with contextlib.redirect_stdout(out_buf):
+        try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 ydl.download(urls)
-    except Exception as exc:
-        if _is_cancel_exception(exc):
-            cancelled = True
-        else:
-            raise
-    finally:
-        leftovers = clean_text(out_buf.getvalue())
-        if leftovers:
-            lines = [line.strip() for line in leftovers.splitlines() if line.strip()]
-            for line in lines[:25]:
-                if "[download]" in line and "%" in line:
-                    continue
-                emit({"type": "log", "taskId": task_id, "level": "info", "message": line[:1000]})
+        except Exception as exc:
+            if _is_cancel_exception(exc):
+                if cancel_mode() == 2:
+                    paused = True
+                else:
+                    cancelled = True
+            else:
+                raise
 
-    if cancelled:
-        _cleanup_partial(run.finished_parts, output_dir)
-        emit({"type": "cancelled", "taskId": task_id})
-        return
-
-    if logger.errors:
-        # yt-dlp sometimes logs an error through its logger and returns without
-        # raising (for example an HTTP 403 on one format). Never report success.
-        _cleanup_partial(run.finished_parts, output_dir)
-        raise HostError(_friendly_error(HostError(logger.errors[-1])))
-
-    finals = run.final_outputs()
-    if not finals:
-        if allow_empty:
-            emit({"type": "done", "taskId": task_id, "files": [], "groups": [], "message": "Command completed"})
+        if paused:
+            # Keep .part/.ytdl files and downloaded parts so Resume can continue.
+            emit({
+                "type": "paused",
+                "taskId": task_id,
+                "files": sorted(set(run.touched_files + run.finished_parts)),
+            })
             return
-        if archive_enabled:
-            raise HostError("Already in the download archive, so nothing was downloaded.")
-        raise HostError("yt-dlp finished without producing a downloadable file.")
 
-    has_parts = any(FILE_PART_RE.match(os.path.basename(p)) for p in finals)
-    if has_parts:
-        # Separate streams from the no-FFmpeg fallback: Swift/AVFoundation merges.
-        groups = _build_groups(finals, plan, media_type, [output_dir])
-    else:
-        groups = _groups_for_final_outputs(finals, [output_dir])
-    emit({
-        "type": "done",
-        "taskId": task_id,
-        "files": finals,
-        "groups": groups,
-        "mediaType": media_type,
-    })
+        if cancelled:
+            _cleanup_partial(run.touched_files + run.finished_parts, output_dir)
+            emit({
+                "type": "cancelled",
+                "taskId": task_id,
+                "files": sorted(set(run.touched_files + run.finished_parts)),
+            })
+            return
+
+        if logger.errors:
+            # yt-dlp sometimes logs an error through its logger and returns without
+            # raising (for example an HTTP 403 on one format). Never report success.
+            _cleanup_partial(run.touched_files + run.finished_parts, output_dir)
+            raise HostError(_friendly_error(HostError(logger.errors[-1])))
+
+        finals = run.final_outputs()
+        if not finals:
+            if allow_empty:
+                emit({"type": "done", "taskId": task_id, "files": [], "groups": [], "message": "Command completed"})
+                return
+            if archive_enabled:
+                raise HostError("Already in the download archive, so nothing was downloaded.")
+            raise HostError("yt-dlp finished without producing a downloadable file.")
+
+        has_parts = any(FILE_PART_RE.match(os.path.basename(p)) for p in finals)
+        if has_parts:
+            # Separate streams from the no-FFmpeg fallback: Swift/AVFoundation merges.
+            groups = _build_groups(finals, plan, media_type, [output_dir])
+        else:
+            groups = _groups_for_final_outputs(finals, [output_dir])
+        emit({
+            "type": "done",
+            "taskId": task_id,
+            "files": finals,
+            "groups": groups,
+            "mediaType": media_type,
+        })
+    finally:
+        with _active_runs_lock:
+            _active_runs.pop(id(run), None)
 
 
 def action_download(req: dict) -> None:

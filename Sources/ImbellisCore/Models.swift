@@ -256,6 +256,7 @@ public struct DownloadTask: Codable, Identifiable, Sendable {
         case queued
         case downloading
         case merging
+        case paused
         case completed
         case failed
         case canceled
@@ -289,6 +290,9 @@ public struct DownloadTask: Codable, Identifiable, Sendable {
     public var etaSeconds: Double?
     public var errorMessage: String?
     public var files: [DownloadedFile]
+    /// Document-relative output/part paths touched by this task, used to keep
+    /// pause/resume and cancel cleanup scoped to the owning task.
+    public var partialPaths: [String]?
     public var logs: [String]
     public var createdAt: Date
     public var finishedAt: Date?
@@ -309,11 +313,11 @@ public struct DownloadTask: Codable, Identifiable, Sendable {
         mediaType: MediaType = .video, state: State = .queued, stage: String = "Waiting",
         progress: Double = 0, downloadedBytes: Int64 = 0, totalBytes: Int64? = nil,
         speedBytesPerSecond: Double? = nil, etaSeconds: Double? = nil, errorMessage: String? = nil,
-        files: [DownloadedFile] = [], logs: [String] = [], createdAt: Date = Date(),
-        finishedAt: Date? = nil, templateName: String? = nil, templateText: String? = nil,
-        downloadSettings: ImbellisSettings? = nil, privateMode: Bool = false,
-        subdirectoryExtractor: Bool = false, playlistTitle: String? = nil,
-        playlistFolder: String? = nil
+        files: [DownloadedFile] = [], partialPaths: [String]? = nil, logs: [String] = [],
+        createdAt: Date = Date(), finishedAt: Date? = nil, templateName: String? = nil,
+        templateText: String? = nil, downloadSettings: ImbellisSettings? = nil,
+        privateMode: Bool = false, subdirectoryExtractor: Bool = false,
+        playlistTitle: String? = nil, playlistFolder: String? = nil
     ) {
         self.id = id
         self.url = url
@@ -336,6 +340,7 @@ public struct DownloadTask: Codable, Identifiable, Sendable {
         self.etaSeconds = etaSeconds
         self.errorMessage = errorMessage
         self.files = files
+        self.partialPaths = partialPaths
         self.logs = logs
         self.createdAt = createdAt
         self.finishedAt = finishedAt

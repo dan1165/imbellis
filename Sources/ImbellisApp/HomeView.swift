@@ -19,9 +19,12 @@ struct HomeView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         header
                         if let task = app.activeTask {
-                            ActiveDownloadStrip(task: task) {
-                                app.cancelTask(task.id)
-                            }
+                            ActiveDownloadStrip(
+                                task: task,
+                                activeCount: app.activeCount,
+                                onPause: { app.pauseTask(task.id) },
+                                onCancel: { app.cancelTask(task.id) }
+                            )
                         }
                         linkField
                         analysisContent
@@ -74,8 +77,9 @@ struct HomeView: View {
 
     private var headerSubtitle: String {
         if let task = app.activeTask {
-            if task.state == .merging { return "Merging video and audio on-device." }
-            return "Download in progress — cancel it from the card below."
+            let prefix = app.activeCount > 1 ? "\(app.activeCount) downloads active — " : ""
+            if task.state == .merging { return prefix + "Merging video and audio." }
+            return app.activeCount > 1 ? "\(app.activeCount) downloads in progress." : "Download in progress — pause or cancel it below."
         }
         if app.isAnalyzing { return "Fetching media info…" }
         return "Videos, audio and playlists — powered by yt-dlp on this device."
@@ -194,6 +198,16 @@ struct HomeView: View {
                     app.clearAnalysis()
                 }
             )
+        case .batch(let batch):
+            BatchPreviewCard(
+                batch: batch,
+                onChoose: {
+                    sheet = .batch(batch)
+                },
+                onRemove: {
+                    app.clearAnalysis()
+                }
+            )
         case .failed(let message):
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
@@ -234,7 +248,7 @@ struct HomeView: View {
                 Image(systemName: "link.badge.plus")
                     .font(.title3)
                     .foregroundStyle(Theme.accent)
-                Text("Paste a link to begin")
+                Text("Paste one or more links")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
             }
@@ -256,7 +270,7 @@ struct HomeView: View {
         }
         let raw = link.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else {
-            app.showBanner("Paste a video or playlist link first.", style: .info)
+            app.showBanner("Paste a link or several links first.", style: .info)
             return
         }
         linkFocused = false
@@ -268,10 +282,14 @@ struct HomeView: View {
             app.showBanner("The clipboard is empty.", style: .info)
             return
         }
-        if let extracted = URLTools.extractFirstURL(from: clipboard) {
+        let links = URLTools.extractAllURLs(from: clipboard)
+        if links.count > 1 {
+            link = clipboard
+            linkFocused = false
+            app.showBanner("Pasted \(links.count) links", style: .info)
+        } else if let extracted = links.first {
             link = extracted
             linkFocused = false
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
         } else {
             link = clipboard
             app.showBanner("Pasted the clipboard, but it doesn't contain a link.", style: .error)
@@ -288,6 +306,9 @@ struct HomeView: View {
         case .playlist(let playlist):
             let url = playlist.webpageUrl.isEmpty ? link : playlist.webpageUrl
             sheet = .playlist(playlist, sourceURL: url)
+            app.pendingPresentation = false
+        case .batch(let batch):
+            sheet = .batch(batch)
             app.pendingPresentation = false
         default:
             break
@@ -320,6 +341,8 @@ struct HomeView: View {
             }
         case .configure(let context):
             DownloadSheet(context: context)
+        case .batch(let batch):
+            BatchSheet(batch: batch)
         }
     }
 }
@@ -328,6 +351,8 @@ struct HomeView: View {
 
 struct ActiveDownloadStrip: View {
     let task: DownloadTask
+    let activeCount: Int
+    let onPause: () -> Void
     let onCancel: () -> Void
 
     var body: some View {
@@ -335,7 +360,7 @@ struct ActiveDownloadStrip: View {
             HStack(spacing: 11) {
                 RemoteThumbnail(url: task.thumbnailURL, width: 68, height: 46, cornerRadius: 11)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(task.title)
+                    Text(activeCount > 1 ? "\(activeCount) active · \(task.title)" : task.title)
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
@@ -354,12 +379,18 @@ struct ActiveDownloadStrip: View {
                 }
                 Spacer(minLength: 4)
                 if task.state == .downloading {
+                    Button(action: onPause) {
+                        Image(systemName: "pause.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .accessibilityLabel("Pause download")
                     Button(action: onCancel) {
                         Image(systemName: "xmark.circle.fill")
                             .font(.title2)
                             .foregroundStyle(Theme.textSecondary)
                     }
-                    .accessibilityLabel("Cancel active download")
+                    .accessibilityLabel("Cancel download")
                 }
             }
             ProgressView(value: min(max(task.progress, 0), 1))
@@ -466,7 +497,7 @@ struct VideoPreviewCard: View {
                 HStack(alignment: .top, spacing: 9) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(Theme.warning)
-                    Text("No iPhone-compatible MP4 or MP4 + M4A formats were found for this link. Try updating yt-dlp in Settings or choose another site.")
+                    Text("No downloadable formats were found for this link. Try updating yt-dlp in Settings.")
                         .font(.footnote)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)

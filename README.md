@@ -18,9 +18,11 @@ Imbellis is a native SwiftUI media downloader for iPhone and iPad. It downloads 
 
 - Native SwiftUI interface with iOS system light and dark appearance.
 - Video, audio and playlist downloads with format and quality selection.
+- Pause, resume, cancel and retry downloads, with 1–4 simultaneous downloads.
+- Batch download by pasting multiple links at once.
 - FFmpeg merging and conversion, subtitles, thumbnails, metadata and SponsorBlock.
 - Cookie profiles, command templates, download archive, proxy and speed controls.
-- In-app yt-dlp updates and app update checks.
+- In-app yt-dlp updates and app update checks, with an in-app update popup when a newer release is available.
 - Share Extension for links shared from other apps.
 - Quick Look preview, share and delete for downloaded files.
 

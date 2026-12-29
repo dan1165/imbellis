@@ -21,20 +21,30 @@ final class AppModel {
     /// Set when an analysis result wants its sheet shown on the Home tab.
     var pendingPresentation = false
     var banner: Banner?
-    var activeTaskID: UUID?
+    private(set) var activeTaskIDs = Set<UUID>()
     private(set) var isBootstrapped = false
 
+    enum StopRequest {
+        case cancel
+        case pause
+    }
+
     private var bannerTask: Task<Void, Never>?
+    private var batchAnalysisTask: Task<Void, Never>?
     private var analysisRequestID = UUID()
-    private var cancelRequested = Set<UUID>()
+    private var activeAnalysisRequestID: String?
+    private var pendingStop: [UUID: StopRequest] = [:]
     private var removeAfterCancel = Set<UUID>()
+    private var activeWorkTasks: [UUID: Task<Void, Never>] = [:]
+    private var mergeTasks: [UUID: Task<Void, Never>] = [:]
     private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     private var backgroundSucceeded = false
 
     // MARK: Computed helpers
 
     var settings: ImbellisSettings { settingsStore.settings }
-    var activeTask: DownloadTask? { activeTaskID.flatMap { task(id: $0) } }
+    var activeTask: DownloadTask? { tasks.first(where: \.isActive) }
+    var pausedCount: Int { tasks.filter { $0.state == .paused }.count }
     var activeCount: Int { tasks.filter(\.isActive).count }
     var queuedCount: Int { tasks.filter { $0.state == .queued }.count }
     var hasActiveDownload: Bool { tasks.contains(where: \.isActive) }
@@ -60,6 +70,9 @@ final class AppModel {
             await ytdlp.autoUpdateIfNeeded(settings: settingsStore.settings)
         }
         startNextIfNeeded()
+        Task { [weak self] in
+            await self?.appUpdate.check(silent: true)
+        }
     }
 
     private func loadStores() {
@@ -81,7 +94,7 @@ final class AppModel {
         for index in tasks.indices where tasks[index].state == .downloading || tasks[index].state == .merging {
             tasks[index].state = .failed
             tasks[index].stage = "Interrupted"
-            tasks[index].errorMessage = "Imbellis was closed before this download finished. Tap Retry to try again."
+            tasks[index].errorMessage = "Interrupted when Imbellis closed. Tap Retry to continue."
             tasks[index].finishedAt = Date()
             tasks[index].speedBytesPerSecond = nil
             tasks[index].etaSeconds = nil
@@ -130,16 +143,18 @@ final class AppModel {
             showBanner("Already fetching media info. Cancel it first to try another link.", style: .info)
             return
         }
-        guard let url = URLTools.extractFirstURL(from: input) ?? URLTools.normalize(input)?.absoluteString else {
-            showBanner("Enter a valid video or playlist link (http or https).", style: .error)
+        let extracted = URLTools.extractAllURLs(from: input)
+        if extracted.count > 1 {
+            analyzeBatch(urls: extracted)
             return
         }
-        if hasActiveDownload {
-            showBanner("A download is in progress. Wait for it to finish or cancel it before analyzing another link.", style: .info)
+        guard let url = extracted.first ?? URLTools.normalize(input)?.absoluteString else {
+            showBanner("Enter a valid video or playlist link (http or https).", style: .error)
             return
         }
         let token = UUID()
         analysisRequestID = token
+        activeAnalysisRequestID = token.uuidString
         pendingPresentation = false
         analysis = .loading(url)
         analysisToken = UUID()
@@ -148,6 +163,7 @@ final class AppModel {
         Task { [weak self] in
             let event = await PythonClient.shared.request([
                 "action": "analyze",
+                "requestId": token.uuidString,
                 "url": url,
                 "options": options,
             ])
@@ -155,20 +171,82 @@ final class AppModel {
         }
     }
 
+    /// Resolves several pasted links in order and presents a batch sheet.
+    private func analyzeBatch(urls: [String]) {
+        let token = UUID()
+        analysisRequestID = token
+        pendingPresentation = false
+        analysis = .loading("Resolving \(urls.count) links…")
+        analysisToken = UUID()
+        batchAnalysisTask?.cancel()
+        batchAnalysisTask = Task { [weak self] in
+            guard let self else { return }
+            var items: [BatchItem] = []
+            var failures: [String] = []
+            for url in urls {
+                if Task.isCancelled { return }
+                guard self.analysisRequestID == token else { return }
+                let requestID = UUID().uuidString
+                self.activeAnalysisRequestID = requestID
+                let options = self.settingsStore.settings.hostOptions(cookiesPath: self.activeCookiesPath(), archivePath: nil)
+                let event = await PythonClient.shared.request([
+                    "action": "analyze",
+                    "requestId": requestID,
+                    "url": url,
+                    "options": options,
+                ])
+                guard self.analysisRequestID == token, !Task.isCancelled else { return }
+                if event.type == "result" {
+                    if event.kind == "video", let video = event.video {
+                        items.append(BatchItem(url: url, video: video, playlist: nil))
+                    } else if let playlist = event.playlist {
+                        items.append(BatchItem(url: url, video: nil, playlist: playlist))
+                    } else {
+                        failures.append(url)
+                    }
+                } else {
+                    failures.append("\(url): \(event.message ?? "Could not fetch media info.")")
+                }
+            }
+            guard self.analysisRequestID == token else { return }
+            self.activeAnalysisRequestID = nil
+            self.batchAnalysisTask = nil
+            if items.isEmpty {
+                let message = failures.first ?? "Could not fetch media info for these links."
+                self.analysis = .failed(message)
+                self.showBanner(message, style: .error)
+            } else {
+                self.analysis = .batch(BatchAnalysis(items: items, failures: failures))
+                self.pendingPresentation = true
+            }
+            self.analysisToken = UUID()
+        }
+    }
+
     func cancelAnalysis() {
         guard analysis.isLoading else { return }
+        let requestID = activeAnalysisRequestID
+        batchAnalysisTask?.cancel()
+        batchAnalysisTask = nil
+        activeAnalysisRequestID = nil
         analysisRequestID = UUID()
         analysis = .idle
-        PythonClient.shared.cancelCurrent()
+        if let requestID {
+            PythonClient.shared.cancel(requestID: requestID, mode: .cancel)
+        }
     }
 
     func clearAnalysis() {
         if analysis.isLoading { cancelAnalysis(); return }
+        batchAnalysisTask?.cancel()
+        batchAnalysisTask = nil
+        activeAnalysisRequestID = nil
         analysis = .idle
     }
 
     private func finishAnalysis(_ event: HostEvent, token: UUID) {
         guard analysisRequestID == token else { return }
+        activeAnalysisRequestID = nil
         switch event.type {
         case "result":
             if event.kind == "video", let video = event.video {
@@ -327,31 +405,77 @@ final class AppModel {
         return [task]
     }
 
-    func startNextIfNeeded() {
-        guard activeTaskID == nil else { return }
-        guard let index = tasks.firstIndex(where: { $0.state == .queued }) else {
-            endBackgroundWork()
-            return
+    /// Adds every item from a multi-link analysis to the queue using the best
+    /// plan for the chosen media type and current settings.
+    @discardableResult
+    func enqueueBatch(
+        batch: BatchAnalysis,
+        mediaType: MediaType,
+        settings: ImbellisSettings
+    ) -> [DownloadTask] {
+        var created: [DownloadTask] = []
+        for item in batch.items {
+            guard let plan = item.suggestedPlan(mediaType: mediaType, settings: settings) else { continue }
+            let context: DownloadContext
+            if let video = item.video {
+                context = .video(video, url: item.url)
+            } else if let playlist = item.playlist {
+                let count = min(max(playlist.entries.count, 0), max(1, settings.playlistEnd))
+                let indices = count > 0 ? Array(1...count) : []
+                context = .playlist(playlist, url: item.url, selectedItems: indices)
+            } else {
+                continue
+            }
+            created.append(contentsOf: enqueue(
+                context: context,
+                plan: plan,
+                mediaType: mediaType,
+                template: nil,
+                downloadSettings: settings
+            ))
         }
-        let taskID = tasks[index].id
-        let taskTitle = tasks[index].title
-        activeTaskID = taskID
-        backgroundSucceeded = false
-        tasks[index].state = .downloading
-        tasks[index].stage = "Starting yt-dlp"
-        tasks[index].progress = 0
-        tasks[index].downloadedBytes = 0
-        tasks[index].totalBytes = nil
-        tasks[index].speedBytesPerSecond = nil
-        tasks[index].etaSeconds = nil
-        tasks[index].errorMessage = nil
-        tasks[index].logs = []
-        tasks[index].files = []
-        tasks[index].finishedAt = nil
-        saveTasks()
-        beginBackgroundWork(taskTitle: taskTitle)
-        Task { [weak self] in
-            await self?.runTask(id: taskID)
+        if created.count > 1 {
+            showBanner("Added \(created.count) downloads to the queue", style: .info)
+        }
+        return created
+    }
+
+    func startNextIfNeeded() {
+        // Drop any stale IDs left by a task that already finished.
+        let liveIDs = Set(tasks.filter(\.isActive).map(\.id))
+        activeTaskIDs.formIntersection(liveIDs)
+
+        let limit = max(1, min(4, settingsStore.settings.clampedMaxConcurrentDownloads))
+        while activeTaskIDs.count < limit {
+            guard let index = tasks.firstIndex(where: { $0.state == .queued }) else { break }
+            let taskID = tasks[index].id
+            let resuming = tasks[index].downloadedBytes > 0
+            activeTaskIDs.insert(taskID)
+            tasks[index].state = .downloading
+            tasks[index].stage = resuming ? "Resuming yt-dlp" : "Starting yt-dlp"
+            if !resuming {
+                tasks[index].progress = 0
+                tasks[index].downloadedBytes = 0
+                tasks[index].totalBytes = nil
+                tasks[index].files = []
+                tasks[index].logs = []
+            }
+            tasks[index].speedBytesPerSecond = nil
+            tasks[index].etaSeconds = nil
+            tasks[index].errorMessage = nil
+            tasks[index].finishedAt = nil
+            saveTasks()
+            ensureBackgroundWork()
+            let id = taskID
+            activeWorkTasks[id] = Task { [weak self] in
+                guard let self else { return }
+                await self.runTask(id: id)
+            }
+        }
+        if activeTaskIDs.isEmpty {
+            endBackgroundWork()
+        } else {
+            updateBackgroundWork()
         }
     }
 
@@ -379,6 +503,7 @@ final class AppModel {
             archivePath: Paths.archiveFile.path
         )
         var request: [String: Any] = [
+            "requestId": id.uuidString,
             "taskId": id.uuidString,
             "url": snapshot.url,
             "options": options,
@@ -427,10 +552,19 @@ final class AppModel {
 
     private func handleTaskEvent(_ event: HostEvent, taskID: UUID) {
         guard let index = tasks.firstIndex(where: { $0.id == taskID }), tasks[index].isActive else { return }
-        if cancelRequested.contains(taskID) { return }
+        if pendingStop[taskID] != nil { return }
         switch event.type {
         case "progress":
             guard tasks[index].state == .downloading else { return }
+            if let path = event.filePath, !path.isEmpty {
+                let relative = Paths.relativeToDocuments(URL(fileURLWithPath: path))
+                var paths = tasks[index].partialPaths ?? []
+                if !paths.contains(relative) {
+                    paths.append(relative)
+                    if paths.count > 32 { paths.removeFirst(paths.count - 32) }
+                    tasks[index].partialPaths = paths
+                }
+            }
             let percent = max(0, min(100, event.percent ?? 0))
             tasks[index].progress = percent / 100
             if let downloaded = event.downloadedBytes { tasks[index].downloadedBytes = max(0, downloaded) }
@@ -497,12 +631,18 @@ final class AppModel {
             return
         }
         switch event.type {
+        case "paused":
+            finishPaused(taskID, files: event.files)
         case "cancelled":
             finishCanceled(taskID)
         case "error":
             let message = event.message ?? "The download failed."
+            if pendingStop[taskID] == .pause {
+                finishPaused(taskID, files: event.files)
+                return
+            }
             let wasCanceled = tasks[index].state == .canceled
-                || cancelRequested.contains(taskID)
+                || pendingStop[taskID] == .cancel
                 || message.lowercased().contains("cancel")
             if wasCanceled {
                 finishCanceled(taskID)
@@ -518,20 +658,23 @@ final class AppModel {
                 tasks[index].etaSeconds = nil
                 tasks[index].finishedAt = Date()
                 tasks[index].progress = 0
-                cancelRequested.remove(taskID)
+                pendingStop.removeValue(forKey: taskID)
                 saveTasks()
                 showBanner(message, style: .error)
                 finishActive(taskID)
             }
         case "done":
-            Task { [weak self] in
-                await self?.completeTask(event, taskID: taskID)
+            let task = Task { [weak self] in
+                guard let self else { return }
+                await self.completeTask(event, taskID: taskID)
             }
+            mergeTasks[taskID] = task
         default:
             tasks[index].state = .failed
             tasks[index].stage = "Failed"
             tasks[index].errorMessage = "The download engine stopped unexpectedly."
             tasks[index].finishedAt = Date()
+            pendingStop.removeValue(forKey: taskID)
             saveTasks()
             showBanner("The download engine stopped unexpectedly.", style: .error)
             finishActive(taskID)
@@ -551,6 +694,10 @@ final class AppModel {
 
         for group in groups {
             position += 1
+            if pendingStop[taskID] == .cancel {
+                finishCanceled(taskID)
+                return
+            }
             if let videoPath = group.video, let audioPath = group.audio {
                 guard let index = tasks.firstIndex(where: { $0.id == taskID }) else {
                     finishActive(taskID)
@@ -558,8 +705,8 @@ final class AppModel {
                 }
                 tasks[index].state = .merging
                 tasks[index].stage = total > 1
-                    ? "Merging \(position) of \(total) with AVFoundation"
-                    : "Merging video + audio with AVFoundation"
+                    ? "Merging \(position) of \(total)"
+                    : "Merging video and audio"
                 tasks[index].progress = 0.98
                 tasks[index].speedBytesPerSecond = nil
                 tasks[index].etaSeconds = nil
@@ -581,8 +728,12 @@ final class AppModel {
                     for sidecar in sidecars {
                         try? fm.removeItem(at: sidecar)
                     }
-                    let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                    failTask(taskID, message: message)
+                    if pendingStop[taskID] == .cancel || error is CancellationError {
+                        finishCanceled(taskID)
+                    } else {
+                        let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                        failTask(taskID, message: message)
+                    }
                     return
                 }
             } else {
@@ -595,7 +746,14 @@ final class AppModel {
             }
         }
 
+        if pendingStop[taskID] == .cancel {
+            for url in finalPaths { try? fm.removeItem(at: url) }
+            finishCanceled(taskID)
+            return
+        }
+
         guard let index = tasks.firstIndex(where: { $0.id == taskID }) else {
+            for url in finalPaths { try? fm.removeItem(at: url) }
             finishActive(taskID)
             return
         }
@@ -610,7 +768,7 @@ final class AppModel {
         }
 
         if downloadedFiles.isEmpty && initial.kind != .command {
-            failTask(taskID, message: "yt-dlp finished without producing a downloadable file.")
+            failTask(taskID, message: "The download finished without producing a file.")
             return
         }
 
@@ -625,7 +783,8 @@ final class AppModel {
         tasks[index].etaSeconds = nil
         tasks[index].errorMessage = nil
         tasks[index].finishedAt = finishedAt
-        cancelRequested.remove(taskID)
+        tasks[index].partialPaths = nil
+        pendingStop.removeValue(forKey: taskID)
 
         if !initial.privateMode && !downloadedFiles.isEmpty {
             addLibraryEntries(task: initial, files: downloadedFiles, finishedAt: finishedAt)
@@ -655,9 +814,34 @@ final class AppModel {
         tasks[index].etaSeconds = nil
         tasks[index].finishedAt = Date()
         tasks[index].progress = 0
-        cancelRequested.remove(taskID)
+        pendingStop.removeValue(forKey: taskID)
         saveTasks()
         showBanner(message, style: .error)
+        finishActive(taskID)
+    }
+
+    private func finishPaused(_ taskID: UUID, files: [String]? = nil) {
+        guard let index = tasks.firstIndex(where: { $0.id == taskID }) else {
+            finishActive(taskID)
+            return
+        }
+        if let files {
+            var paths = tasks[index].partialPaths ?? []
+            for path in files where !path.isEmpty {
+                let relative = Paths.relativeToDocuments(URL(fileURLWithPath: path))
+                if !paths.contains(relative) { paths.append(relative) }
+            }
+            tasks[index].partialPaths = Array(paths.suffix(32))
+        }
+        tasks[index].state = .paused
+        tasks[index].stage = "Paused"
+        tasks[index].speedBytesPerSecond = nil
+        tasks[index].etaSeconds = nil
+        tasks[index].errorMessage = nil
+        tasks[index].finishedAt = nil
+        pendingStop.removeValue(forKey: taskID)
+        saveTasks()
+        showBanner("Download paused", style: .info)
         finishActive(taskID)
     }
 
@@ -666,8 +850,7 @@ final class AppModel {
             finishActive(taskID)
             return
         }
-        let outputDir = outputDirectory(for: tasks[index])
-        cleanupPartialFiles(in: outputDir)
+        cleanupTaskPartials(for: tasks[index])
         tasks[index].state = .canceled
         tasks[index].stage = "Canceled"
         tasks[index].speedBytesPerSecond = nil
@@ -677,42 +860,92 @@ final class AppModel {
         tasks[index].progress = 0
         tasks[index].downloadedBytes = 0
         tasks[index].totalBytes = nil
-        cancelRequested.remove(taskID)
+        tasks[index].partialPaths = nil
+        pendingStop.removeValue(forKey: taskID)
         saveTasks()
         showBanner("Download canceled", style: .info)
         finishActive(taskID)
     }
 
-    private func cleanupPartialFiles(in directory: URL) {
+    /// Deletes only the partial/output files recorded for one task, so cancelling
+    /// never touches another concurrent download in the same folder.
+    private func cleanupTaskPartials(for task: DownloadTask) {
         let fm = FileManager.default
-        guard let enumerator = fm.enumerator(
-            at: directory,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else { return }
-        for case let url as URL in enumerator {
-            let name = url.lastPathComponent
-            let isFile = (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false
-            guard isFile else { continue }
-            if name.hasSuffix(".part") || name.hasSuffix(".ytdl") || name.contains(".part-Frag") || name.hasSuffix(".temp") {
+        for relative in task.partialPaths ?? [] {
+            let url = Paths.absoluteURL(forDocumentRelative: relative)
+            let folder = url.deletingLastPathComponent()
+            let base = url.lastPathComponent
+            guard let names = try? fm.contentsOfDirectory(atPath: folder.path) else {
                 try? fm.removeItem(at: url)
+                continue
+            }
+            for name in names {
+                let matches = name == base
+                    || name.hasPrefix(base + ".part")
+                    || name.hasPrefix(base + "-Frag")
+                    || name.hasPrefix(base + ".ytdl")
+                    || name.hasPrefix(base + ".temp")
+                    || name.hasPrefix(base + ".tmp")
+                if matches {
+                    try? fm.removeItem(at: folder.appendingPathComponent(name))
+                }
             }
         }
     }
 
     private func finishActive(_ taskID: UUID) {
-        if activeTaskID == taskID {
-            activeTaskID = nil
-            endBackgroundWork()
-        }
+        activeTaskIDs.remove(taskID)
+        activeWorkTasks.removeValue(forKey: taskID)
+        mergeTasks.removeValue(forKey: taskID)
         if removeAfterCancel.remove(taskID) != nil {
             tasks.removeAll { $0.id == taskID }
             saveTasks()
+        }
+        if activeTaskIDs.isEmpty {
+            endBackgroundWork()
+        } else {
+            updateBackgroundWork()
         }
         startNextIfNeeded()
     }
 
     // MARK: Task controls
+
+    /// Pauses a running download while keeping its `.part` files for Resume.
+    func pauseTask(_ taskID: UUID) {
+        guard let index = tasks.firstIndex(where: { $0.id == taskID }) else { return }
+        switch tasks[index].state {
+        case .queued:
+            tasks[index].state = .paused
+            tasks[index].stage = "Paused"
+            tasks[index].finishedAt = nil
+            saveTasks()
+            showBanner("Download paused", style: .info)
+        case .downloading:
+            guard pendingStop[taskID] == nil else { return }
+            pendingStop[taskID] = .pause
+            tasks[index].stage = "Pausing…"
+            saveTasks()
+            PythonClient.shared.cancel(requestID: taskID.uuidString, mode: .pause)
+            showBanner("Pausing download…", style: .info)
+        case .merging:
+            showBanner("Wait for merging to finish before pausing.", style: .info)
+        default:
+            break
+        }
+    }
+
+    /// Re-queues a paused task. yt-dlp continues existing `.part` files.
+    func resumeTask(_ taskID: UUID) {
+        guard let index = tasks.firstIndex(where: { $0.id == taskID }),
+              tasks[index].state == .paused else { return }
+        tasks[index].state = .queued
+        tasks[index].stage = "Waiting"
+        tasks[index].errorMessage = nil
+        tasks[index].finishedAt = nil
+        saveTasks()
+        startNextIfNeeded()
+    }
 
     func cancelTask(_ taskID: UUID) {
         guard let index = tasks.firstIndex(where: { $0.id == taskID }) else { return }
@@ -726,14 +959,37 @@ final class AppModel {
             }
             saveTasks()
             showBanner("Removed from the queue", style: .info)
+            startNextIfNeeded()
+        case .paused:
+            cleanupTaskPartials(for: tasks[index])
+            tasks[index].state = .canceled
+            tasks[index].stage = "Canceled"
+            tasks[index].speedBytesPerSecond = nil
+            tasks[index].etaSeconds = nil
+            tasks[index].errorMessage = nil
+            tasks[index].finishedAt = Date()
+            tasks[index].progress = 0
+            tasks[index].downloadedBytes = 0
+            tasks[index].totalBytes = nil
+            tasks[index].partialPaths = nil
+            pendingStop.removeValue(forKey: taskID)
+            saveTasks()
+            showBanner("Download canceled", style: .info)
+            finishActive(taskID)
         case .downloading:
-            guard !cancelRequested.contains(taskID) else { return }
-            cancelRequested.insert(taskID)
+            guard pendingStop[taskID] == nil else { return }
+            pendingStop[taskID] = .cancel
             tasks[index].stage = "Canceling…"
+            saveTasks()
             showBanner("Stopping the download…", style: .info)
-            PythonClient.shared.cancelCurrent()
+            PythonClient.shared.cancel(requestID: taskID.uuidString, mode: .cancel)
         case .merging:
-            showBanner("Imbellis is already finishing the on-device merge. Please wait a moment.", style: .info)
+            guard pendingStop[taskID] == nil else { return }
+            pendingStop[taskID] = .cancel
+            tasks[index].stage = "Canceling…"
+            saveTasks()
+            mergeTasks[taskID]?.cancel()
+            showBanner("Stopping the download…", style: .info)
         default:
             break
         }
@@ -741,42 +997,97 @@ final class AppModel {
 
     func removeTask(_ taskID: UUID) {
         guard let index = tasks.firstIndex(where: { $0.id == taskID }) else { return }
-        if tasks[index].state == .downloading || tasks[index].state == .queued {
+        switch tasks[index].state {
+        case .queued, .downloading, .merging, .paused:
             removeAfterCancel.insert(taskID)
             cancelTask(taskID)
-            return
+        default:
+            tasks.remove(at: index)
+            saveTasks()
         }
-        if tasks[index].state == .merging {
-            showBanner("Wait for the on-device merge to finish before removing this item.", style: .info)
-            return
-        }
-        tasks.remove(at: index)
-        saveTasks()
     }
 
     func retryTask(_ taskID: UUID) {
-        guard let index = tasks.firstIndex(where: { $0.id == taskID }) else { return }
-        guard tasks[index].state == .failed || tasks[index].state == .canceled else { return }
-        var task = tasks.remove(at: index)
-        task.state = .queued
-        task.stage = "Waiting"
-        task.progress = 0
-        task.downloadedBytes = 0
-        task.totalBytes = nil
-        task.speedBytesPerSecond = nil
-        task.etaSeconds = nil
-        task.errorMessage = nil
-        task.files = []
-        task.logs = []
-        task.finishedAt = nil
-        task.createdAt = Date()
-        tasks.append(task)
-        cancelRequested.remove(taskID)
+        guard let index = tasks.firstIndex(where: { $0.id == taskID }),
+              tasks[index].state == .failed || tasks[index].state == .canceled else { return }
+        tasks[index].state = .queued
+        tasks[index].stage = "Waiting"
+        tasks[index].progress = 0
+        tasks[index].downloadedBytes = 0
+        tasks[index].totalBytes = nil
+        tasks[index].speedBytesPerSecond = nil
+        tasks[index].etaSeconds = nil
+        tasks[index].errorMessage = nil
+        tasks[index].files = []
+        tasks[index].logs = []
+        tasks[index].finishedAt = nil
+        pendingStop.removeValue(forKey: taskID)
         saveTasks()
         startNextIfNeeded()
     }
 
+    /// Pauses every running task.
+    func pauseAllActive() {
+        for id in activeTaskIDsSnapshot() where task(id: id)?.state == .downloading {
+            pauseTask(id)
+        }
+    }
+
+    /// Re-queues every paused task.
+    func resumeAllPaused() {
+        var resumed = 0
+        for index in tasks.indices where tasks[index].state == .paused {
+            tasks[index].state = .queued
+            tasks[index].stage = "Waiting"
+            tasks[index].errorMessage = nil
+            tasks[index].finishedAt = nil
+            resumed += 1
+        }
+        guard resumed > 0 else { return }
+        saveTasks()
+        showBanner(resumed == 1 ? "Resuming 1 download" : "Resuming \(resumed) downloads", style: .info)
+        startNextIfNeeded()
+    }
+
+    /// Re-queues every failed or canceled task.
+    func retryAllFailed() {
+        var count = 0
+        for index in tasks.indices where tasks[index].state == .failed || tasks[index].state == .canceled {
+            tasks[index].state = .queued
+            tasks[index].stage = "Waiting"
+            tasks[index].progress = 0
+            tasks[index].downloadedBytes = 0
+            tasks[index].totalBytes = nil
+            tasks[index].speedBytesPerSecond = nil
+            tasks[index].etaSeconds = nil
+            tasks[index].errorMessage = nil
+            tasks[index].files = []
+            tasks[index].logs = []
+            tasks[index].finishedAt = nil
+            pendingStop.removeValue(forKey: tasks[index].id)
+            count += 1
+        }
+        guard count > 0 else { return }
+        saveTasks()
+        showBanner(count == 1 ? "Retrying 1 download" : "Retrying \(count) downloads", style: .info)
+        startNextIfNeeded()
+    }
+
+    /// Cancels every currently running task.
+    func cancelAllActive() {
+        for id in activeTaskIDsSnapshot() {
+            cancelTask(id)
+        }
+    }
+
+    private func activeTaskIDsSnapshot() -> [UUID] {
+        Array(activeTaskIDs)
+    }
+
     func clearFinishedTasks() {
+        for task in tasks where task.isTerminal {
+            cleanupTaskPartials(for: task)
+        }
         tasks.removeAll { $0.isTerminal }
         saveTasks()
     }
@@ -806,27 +1117,36 @@ final class AppModel {
 
     // MARK: Background execution
 
-    private func beginBackgroundWork(taskTitle: String) {
-        if backgroundTaskID != .invalid {
-            UIApplication.shared.endBackgroundTask(backgroundTaskID)
-            backgroundTaskID = .invalid
-        }
-        backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "Imbellis download") { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.backgroundTimeExpired()
+    private func ensureBackgroundWork() {
+        if backgroundTaskID == .invalid {
+            backgroundSucceeded = false
+            backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "Imbellis downloads") { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.backgroundTimeExpired()
+                }
             }
+            UIApplication.shared.isIdleTimerDisabled = true
+            BackgroundExecutionCoordinator.shared.start(
+                title: "Imbellis is downloading",
+                subtitle: "Preparing downloads",
+                onExpire: { [weak self] in
+                    self?.backgroundContinuedExpired()
+                }
+            )
         }
-        UIApplication.shared.isIdleTimerDisabled = true
-        // iOS 26+: keep downloading after the app is backgrounded, with system
-        // progress UI the user can cancel. On older systems this is a no-op and
-        // the legacy background task above remains the only grace period.
-        BackgroundExecutionCoordinator.shared.start(
-            title: "Imbellis is downloading",
-            subtitle: taskTitle,
-            onExpire: { [weak self] in
-                self?.backgroundContinuedExpired()
-            }
-        )
+        updateBackgroundWork()
+    }
+
+    private func updateBackgroundWork() {
+        guard !activeTaskIDs.isEmpty else { return }
+        let active = tasks.filter(\.isActive)
+        guard !active.isEmpty else { return }
+        let progress = active.reduce(0.0) { $0 + max(0, min(1, $1.progress)) } / Double(active.count)
+        let count = active.count
+        let text = count == 1
+            ? "\(active[0].stage) · \(Int((progress * 100).rounded()))%"
+            : "\(count) active · \(Int((progress * 100).rounded()))%"
+        BackgroundExecutionCoordinator.shared.update(progress: progress, subtitle: text)
     }
 
     private func endBackgroundWork() {
@@ -840,8 +1160,7 @@ final class AppModel {
     }
 
     /// Legacy `beginBackgroundTask` window expired. If iOS 26's continuous
-    /// background task is active (or about to be adopted), the download keeps
-    /// running and only the legacy grace period ends.
+    /// background task is active (or about to be adopted), keep running.
     private func backgroundTimeExpired() {
         if backgroundTaskID != .invalid {
             UIApplication.shared.endBackgroundTask(backgroundTaskID)
@@ -850,19 +1169,20 @@ final class AppModel {
         if BackgroundExecutionCoordinator.shared.hasSystemContinuation {
             return
         }
-        guard let id = activeTaskID, let task = task(id: id), task.state == .downloading else {
-            return
+        guard hasActiveDownload else { return }
+        showBanner("Background time limit reached. Canceling active downloads.", style: .info)
+        for id in activeTaskIDsSnapshot() {
+            cancelTask(id)
         }
-        showBanner("iOS paused Imbellis because the background time limit was reached. Canceling the active download.", style: .info)
-        cancelTask(id)
     }
 
-    /// The user canceled Imbellis's continued-processing task from the system Live
-    /// Activity, or iOS expired it. Stop the active download cleanly.
+    /// The continued-processing task was ended by the system or user.
     private func backgroundContinuedExpired() {
-        guard let id = activeTaskID else { return }
-        showBanner("iOS ended the background task. Canceling the active download.", style: .info)
-        cancelTask(id)
+        guard hasActiveDownload else { return }
+        showBanner("iOS ended the background task. Canceling active downloads.", style: .info)
+        for id in activeTaskIDsSnapshot() {
+            cancelTask(id)
+        }
     }
 
     // MARK: Persistence helpers

@@ -51,6 +51,37 @@ public enum URLTools {
         return nil
     }
 
+    /// Extracts every link from pasted text, preserving their order and removing
+    /// duplicates. Used by batch/multiple-link downloads.
+    public static func extractAllURLs(from text: String) -> [String] {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let ns = trimmed as NSString
+        let full = NSRange(location: 0, length: ns.length)
+        let patterns = [
+            #"https?://[^\s<>"']+"#,
+            #"(?:www\.)?[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+(?::\d+)?(?:/[^\s<>"']*)?"#,
+        ]
+        var matches: [(Int, String)] = []
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
+            for match in regex.matches(in: trimmed, range: full) {
+                matches.append((match.range.location, ns.substring(with: match.range)))
+            }
+        }
+        matches.sort { $0.0 < $1.0 }
+        var results: [String] = []
+        var seen = Set<String>()
+        for (_, raw) in matches {
+            let candidate = trimTrailingPunctuation(raw)
+            guard let normalized = normalize(candidate)?.absoluteString else { continue }
+            if seen.insert(normalized).inserted {
+                results.append(normalized)
+            }
+        }
+        return results
+    }
+
     private static func trimTrailingPunctuation(_ value: String) -> String {
         var text = value
         let trailing = CharacterSet(charactersIn: ".,;:!?)]}\"'")

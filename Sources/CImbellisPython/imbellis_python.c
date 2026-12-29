@@ -165,6 +165,15 @@ static PyObject *bridge_should_cancel(PyObject *self, PyObject *args) {
     Py_RETURN_FALSE;
 }
 
+// _imbellisbridge.request_mode() -> int
+// 0 = run normally, 1 = cancel and discard partial files, 2 = pause and keep partial files.
+static PyObject *bridge_request_mode(PyObject *self, PyObject *args) {
+    (void)self;
+    (void)args;
+    int mode = g_cancel_checker ? g_cancel_checker() : 0;
+    return PyLong_FromLong(mode);
+}
+
 // _imbellisbridge.eval_js(script, timeout_ms=10000) -> str
 static PyObject *bridge_eval_js(PyObject *self, PyObject *args) {
     (void)self;
@@ -280,7 +289,8 @@ static PyObject *bridge_ffmpeg(PyObject *self, PyObject *args_object) {
 
 static PyMethodDef bridge_methods[] = {
     {"emit", bridge_emit, METH_VARARGS, "Emit one JSON event to Swift."},
-    {"should_cancel", bridge_should_cancel, METH_NOARGS, "Return True when the active job was cancelled."},
+    {"should_cancel", bridge_should_cancel, METH_NOARGS, "Return True when the active job was cancelled or paused."},
+    {"request_mode", bridge_request_mode, METH_NOARGS, "Return 0 (run), 1 (cancel), or 2 (pause) for the active job."},
     {"eval_js", bridge_eval_js, METH_VARARGS, "Evaluate JavaScript in-process (JavaScriptCore)."},
     {"ffmpeg", bridge_ffmpeg, METH_O, "Run ffmpeg/ffprobe in-process; returns (rc, stdout, stderr)."},
     {NULL, NULL, 0, NULL},
