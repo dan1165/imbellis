@@ -48,7 +48,7 @@
           "date": "2026-12-29",
           "localizedDescription": "Add pause and resume, batch and multi-link downloads, 1–4 simultaneous downloads, in-app update popup and UI polish.",
           "downloadURL": "https://github.com/dan1165/imbellis/releases/download/v1.1.0/Imbellis-1.1.0-unsigned.ipa",
-          "size": 26271475,
+          "size": 26410537,
           "minOSVersion": "17.0"
         }
       ],
